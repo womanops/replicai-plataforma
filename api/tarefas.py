@@ -454,3 +454,92 @@ def redesenhar(conta: str, job: str, formato: str) -> None:
     falhou = _apresentar(conta, job, list((trabalhos.ler(conta, job) or {}).get("prontas") or []))
     trabalhos.gravar(conta, job, {"ajuste": {"status": "pronto", "formato": formato,
                                              **({"aviso": falhou} if falhou else {})}})
+
+
+def rodar_campanha(conta: str, job: str, tabela: str, depara: list[dict],
+                   formatos: list[str]) -> None:
+    """Multiplica as peças já montadas pelas linhas da tabela.
+
+    Roda DEPOIS do desdobramento normal, e não no lugar dele: a arte-base
+    passa uma vez pela esteira inteira — direção, fundo, régua — e o que
+    acontece aqui é trocar valor na peça que saiu de lá. É por isso que uma
+    campanha de quarenta produtos não custa quarenta leituras de PSD nem
+    quarenta decisões de composição.
+
+    Uma linha torta não derruba a campanha. A planilha de varejo tem o produto
+    sem foto e o preço "sob consulta", e recusar as quarenta por causa da
+    décima primeira é devolver trabalho nenhum. O que a linha tem de errado
+    vai para o painel, ao lado da peça dela.
+    """
+    import json
+    from time import time
+
+    from api import campanha
+    from motor.replica import render_peca
+
+    pasta = trabalhos.pasta_do(conta, job)
+    lida = campanha.ler_tabela(Path(tabela))
+    total = len(lida) * len(formatos)
+    estado = {"status": "rodando", "desde": time(), "feito": 0, "total": total,
+              "colunas": lida.colunas, "depara": depara,
+              "avisos": list(lida.avisos)}
+    trabalhos.gravar(conta, job, {"campanha": estado})
+
+    bases: dict[str, dict] = {}
+    for fid in formatos:
+        arq = pasta / "pecas" / f"{fid}.json"
+        if arq.exists():
+            bases[fid] = json.loads(arq.read_text(encoding="utf-8"))
+    if not bases:
+        trabalhos.gravar(conta, job, {"campanha": {
+            **estado, "status": "erro",
+            "erro": "as peças-base ainda não foram montadas: rode a arte antes"}})
+        return
+
+    variacoes, feito, perdidos = [], 0, []
+    try:
+        for n, linha in enumerate(lida.linhas, start=1):
+            desta = {"linha": n, "rotulo": campanha.rotulo_da_linha(linha, depara),
+                     "pecas": [], "avisos": [], "falhas": {}}
+            for fid, base in bases.items():
+                peca_id = campanha.id_da_peca(fid, n)
+                nova, avisos = campanha.aplicar(base, linha, depara)
+                # o aviso é da LINHA, não do formato: "o preço não entrou" é o
+                # mesmo nos seis, e repetir seis vezes no painel esconde o que
+                # é de verdade diferente entre eles
+                for a in avisos:
+                    if a not in desta["avisos"]:
+                        desta["avisos"].append(a)
+                nova["saida"] = f"{peca_id}.png"
+                arq = pasta / "pecas" / f"{peca_id}.json"
+                arq.write_text(json.dumps(nova, ensure_ascii=False, indent=1),
+                               encoding="utf-8")
+                try:
+                    render_peca(arq, pasta / nova["saida"])
+                    desta["pecas"].append(peca_id)
+                    e = uso.registrar(conta, uso.PECA, job=job, formato=peca_id)
+                    if not e.get("gravado"):
+                        perdidos.append(peca_id)
+                except Exception as erro:
+                    desta["falhas"][fid] = f"{type(erro).__name__}: {erro}"
+                feito += 1
+                trabalhos.gravar(conta, job, {"campanha": {
+                    **estado, "feito": feito,
+                    "agora": desta["rotulo"] or f"linha {n}",
+                    "variacoes": variacoes + [desta]}})
+            variacoes.append(desta)
+    except Exception as e:
+        trabalhos.gravar(conta, job, {"campanha": {**estado, "status": "erro",
+                                                   "erro": str(e),
+                                                   "variacoes": variacoes}})
+        raise
+
+    com_falha = sum(1 for v in variacoes if v["falhas"])
+    acabou = "pronto" if not com_falha else ("parcial" if com_falha < len(variacoes)
+                                             else "erro")
+    if perdidos:
+        estado["avisos"].append(
+            f"{len(perdidos)} peça(s) não entraram na contagem de uso: "
+            f"{', '.join(perdidos[:5])}")
+    trabalhos.gravar(conta, job, {"campanha": {
+        **estado, "status": acabou, "feito": feito, "variacoes": variacoes}})

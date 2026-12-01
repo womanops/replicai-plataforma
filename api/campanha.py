@@ -348,3 +348,63 @@ def conferir_depara(peca: dict, tabela: Tabela, depara: list[dict]) -> list[str]
     if not depara:
         problemas.append("nenhuma coluna foi ligada à peça")
     return problemas
+
+
+# --- o endereço da peça de uma variação --------------------------------------
+
+# Entre a variação e o formato. Dois traços porque os ids de formato usam um
+# só — `ig-feed-1x1`, `gdn-728x90` — e aí dá para voltar do nome do arquivo
+# para as duas partes sem ambiguidade.
+SEPARADOR = "--"
+
+_ID = re.compile(r"^(?:v(\d{1,3})--)?([a-z0-9][a-z0-9-]{1,63})$")
+
+
+def id_da_peca(formato: str, linha: int | None = None) -> str:
+    """O nome da peça desta variação neste formato.
+
+    A variação vai NA FRENTE para a pasta e o zip saírem agrupados por
+    produto: quem confere a campanha abre o Arroz inteiro, não todos os
+    Stories da campanha. E a peça de uma campanha continua sendo um arquivo em
+    `pecas/`, como qualquer outra — é isso que faz o ajuste à mão, o refazer, a
+    animação e a exportação funcionarem numa variação sem mudar nada neles.
+    """
+    if linha is None:
+        return formato
+    return f"v{int(linha):02d}{SEPARADOR}{formato}"
+
+
+def partes_do_id(peca_id: str) -> tuple[str, int | None]:
+    """(formato, linha) do nome da peça. Levanta se não for um id válido.
+
+    É por aqui que o nome vindo da URL vira caminho em disco, então ele é
+    conferido inteiro contra o catálogo de formatos: identificador que não
+    casa com formato conhecido não chega a virar arquivo.
+    """
+    from motor.replica import formato_by_id
+
+    achado = _ID.match(str(peca_id or ""))
+    if not achado:
+        raise ValueError(f"identificador de peça inválido: {peca_id}")
+    linha, formato = achado.group(1), achado.group(2)
+    if not formato_by_id(formato):
+        raise ValueError(f"formato desconhecido: {formato}")
+    return formato, (int(linha) if linha is not None else None)
+
+
+def rotulo_da_linha(linha: dict, depara: list[dict]) -> str:
+    """Como esta variação aparece no painel de conferência.
+
+    O primeiro campo de texto do de-para, que em varejo é o nome do produto:
+    "Arroz tipo 1 5kg" ela reconhece, "variação 7" não. Sem campo de texto,
+    o primeiro valor que houver — nunca o número da linha sozinho.
+    """
+    for liga in depara:
+        if (liga.get("tipo") or TEXTO) == TEXTO:
+            v = str(linha.get(liga.get("coluna"), "")).strip()
+            if v:
+                return v[:60]
+    for v in linha.values():
+        if str(v).strip():
+            return str(v).strip()[:60]
+    return ""

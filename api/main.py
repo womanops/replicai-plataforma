@@ -25,7 +25,7 @@ from api import ambiente, cobranca, contas, correio, tranca, trabalhos, uso
 from api.pipeline import MARCA_DA_MAO, cor_da_linha as _cor_da_linha
 from api.tarefas import (MODOS, MODO_PADRAO, TEXTO_NOVO, modo_possivel, previas,
                          processar, processar_video, redesenhar, refazer_fundo,
-                         refazer_peca)
+                         refazer_peca, rodar_campanha)
 from api.fila import FILA_VIDEO, fila_do_ambiente
 from motor.replica import ESCALA_DO_RENDER, formato_by_id, load_formatos
 
@@ -1015,6 +1015,107 @@ def refazer_a_peca(job: str, formato: str, c: contas.Conta = Depends(conta_atual
     return {"job": job, "formato": formato, "ajuste": "na fila"}
 
 
+@app.get("/jobs/{job}/campanha/alvos")
+def alvos_da_campanha(job: str, c: contas.Conta = Depends(quem_e)):
+    """O que dá para apontar na peça, para a tela do de-para.
+
+    Vem da peça do PRIMEIRO formato pronto, e o nome de cada alvo é o da
+    camada: é ele que vai ser procurado nos outros formatos, porque cada um
+    remonta a peça na sua ordem.
+    """
+    from api import campanha
+    try:
+        estado = trabalhos.ler(c.id, job)
+    except ValueError:
+        raise HTTPException(400, "identificador inválido")
+    if estado is None:
+        raise HTTPException(404, "trabalho não existe")
+    prontas = sorted(estado.get("prontas") or [])
+    if not prontas:
+        raise HTTPException(409, "este trabalho ainda não tem peça montada")
+    arq = _peca_do(c.id, job, prontas[0])
+    peca = json.loads(arq.read_text(encoding="utf-8"))
+    return {"job": job, "formato": prontas[0],
+            "alvos": campanha.alvos_da_peca(peca),
+            "tipos": list(campanha.TIPOS)}
+
+
+@app.post("/jobs/{job}/campanha", status_code=202)
+async def rodar_campanha_de_varejo(
+    job: str,
+    tabela: UploadFile = File(...),
+    depara: str = Form(..., description="JSON: [{coluna, alvo, tipo}]"),
+    c: contas.Conta = Depends(conta_atual),
+):
+    """Multiplica as peças deste trabalho pelas linhas de uma tabela.
+
+    O trabalho já tem que estar montado: a campanha não é outra esteira, é a
+    mesma peça com os valores trocados. Rodar a arte uma vez e multiplicar
+    depois é o que faz quarenta produtos não custarem quarenta leituras de PSD.
+
+    Tudo o que dá para conferir sem desenhar é conferido aqui — coluna que não
+    existe, camada que não existe, duas colunas no mesmo lugar. Descobrir isso
+    depois de renderizar custa o render de todas.
+    """
+    from api import campanha
+    try:
+        estado = trabalhos.ler(c.id, job)
+    except ValueError:
+        raise HTTPException(400, "identificador inválido")
+    if estado is None:
+        raise HTTPException(404, "trabalho não existe")
+    if estado.get("status") in ("na fila", "rodando"):
+        raise HTTPException(409, "este trabalho ainda está rodando")
+    prontas = sorted(estado.get("prontas") or [])
+    if not prontas:
+        raise HTTPException(409, "monte a arte-base antes: a campanha troca os "
+                                 "valores das peças que já saíram")
+    if (estado.get("campanha") or {}).get("status") in ("na fila", "rodando"):
+        raise HTTPException(409, "já há uma campanha rodando neste trabalho")
+
+    try:
+        ligacoes = json.loads(depara)
+    except json.JSONDecodeError:
+        raise HTTPException(422, "`depara` não é JSON válido")
+    if not isinstance(ligacoes, list):
+        raise HTTPException(422, "`depara` é uma lista de {coluna, alvo, tipo}")
+
+    ext = Path(tabela.filename or "").suffix.lower()
+    if ext not in {".csv", ".tsv", ".txt", ".xlsx", ".xlsm"}:
+        raise HTTPException(415, f"não leio `{ext or 'arquivo sem extensão'}`. "
+                                 f"Mande .csv ou .xlsx")
+    pasta = trabalhos.pasta_do(c.id, job)
+    destino = pasta / f"tabela{ext}"
+    gravar_arte(tabela.file, destino)
+
+    try:
+        lida = campanha.ler_tabela(destino)
+    except Exception as e:
+        raise HTTPException(422, f"não consegui ler a tabela: {e}")
+    if not lida.linhas:
+        raise HTTPException(422, "a tabela não tem nenhuma linha com conteúdo")
+
+    base = json.loads(_peca_do(c.id, job, prontas[0]).read_text(encoding="utf-8"))
+    problemas = campanha.conferir_depara(base, lida, ligacoes)
+    if problemas:
+        raise HTTPException(422, "; ".join(problemas))
+
+    quantas = len(lida.linhas) * len(prontas)
+    pode, porque = uso.cabe(c.id, cobranca.plano_valendo(c), pecas=quantas,
+                            dia_do_ciclo=cobranca.dia_do_ciclo(c))
+    if not pode:
+        raise HTTPException(402, porque)
+
+    trabalhos.gravar(c.id, job, {"campanha": {
+        "status": "na fila", "total": quantas, "feito": 0,
+        "colunas": lida.colunas, "depara": ligacoes,
+        "avisos": list(lida.avisos)}})
+    trabalhos.gravar(c.id, job, {"id_na_fila": FILA.enfileirar(
+        rodar_campanha, c.id, job, str(destino), ligacoes, prontas)})
+    return {"job": job, "campanha": trabalhos.ler(c.id, job)["campanha"],
+            "linhas": len(lida.linhas), "pecas": quantas}
+
+
 @app.post("/jobs/{job}/finalizar", status_code=202)
 def finalizar(job: str, c: contas.Conta = Depends(conta_atual)):
     """Refaz o trabalho em modo final.
@@ -1117,8 +1218,19 @@ def _virar_texto(base: dict, pasta: Path, texto: str, familia: str,
 
 
 def _peca_do(conta: str, job: str, formato: str) -> Path:
-    if not formato_by_id(formato):
-        raise HTTPException(422, f"formato desconhecido: {formato}")
+    """O arquivo da peça. `formato` aqui é o ENDEREÇO dela, e numa campanha de
+    varejo ele carrega a variação junto: `v03--ig-feed-1x1`.
+
+    Foi assim para o editor, o refazer e a animação funcionarem numa variação
+    sem mudar nada neles: uma variação é um arquivo em `pecas/` como qualquer
+    outro. Quem confere o endereço é `campanha.partes_do_id`, que bate o
+    formato contra o catálogo — é por aqui que nome vindo da URL vira caminho
+    em disco."""
+    from api import campanha
+    try:
+        campanha.partes_do_id(formato)
+    except ValueError as e:
+        raise HTTPException(422, str(e))
     arq = trabalhos.pasta_do(conta, job) / "pecas" / f"{formato}.json"
     if not arq.exists():
         raise HTTPException(404, f"não existe peça montada para `{formato}`")
