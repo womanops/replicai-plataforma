@@ -16,6 +16,10 @@ aggdraw==1.4.1          # psd-tools precisa dela para FORMA VETORIAL. Mesma falh
                         # de chapar de branco forma sem preenchimento; medido nos
                         # dois PSDs de prova, as seis formas saem como contorno.
 fonttools==4.65.0       # métricas de fonte para ajuste de texto ao box
+openpyxl==3.1.5         # lê a planilha da campanha de varejo em .xlsx. CSV sai
+                        # pela biblioteca padrão; o xlsx não, e é nele que a
+                        # agência manda — com a coluna de preço em FÓRMULA, que
+                        # só devolve valor com `data_only=True`.
 pytoshop==1.2.1         # ESCRITA de PSD em camadas (export-psd). Faltava aqui:
                         # psd_io.py importa e no contêiner quebraria em tempo de
                         # execução, só na hora de exportar — não no build.
