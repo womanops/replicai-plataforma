@@ -636,6 +636,8 @@ label.modo b{display:block;font-weight:500;font-size:13.5px}
 label.modo small{display:none;color:var(--mut);font-size:12px;line-height:1.4;margin-top:2px}
 label.modo.on small{display:block}
 label.modo{border-left:3px solid transparent}
+.dicaCampanha{margin:10px 2px 0;font-size:12px;color:var(--mut);line-height:1.45}
+.dicaCampanha b{color:var(--fg);font-weight:600}
 label.modo.on{background:var(--vinho-fundo);border-left-color:var(--vinho)}
 label.modo.on b{color:var(--rosa)}
 /* o aviso mora DENTRO do modo de que ele fala, e não solto embaixo da caixa:
@@ -1129,6 +1131,14 @@ header .saldo.apertado .fio i{background:var(--err)}
         camadas não há como ajustar o que for escrito, e a chamada sairia onde caiu, na
         fonte que a máquina escolheu. Mande o PSD para escrever texto novo.</small></span></label>
     </div>
+    <!-- a campanha por tabela só pode acontecer depois que as peças existem:
+         é nelas que a planilha aponta. Mas quem tem uma campanha de varejo
+         sabe disso antes de subir a arte, e a tela não dizia nada até o fim -->
+    <p class="dicaCampanha">Campanha de varejo, com muitos produtos?
+      Rode esta arte uma vez. Depois, em <b>Campanha por tabela</b>, no rodapé,
+      a planilha com produto, preço e oferta vira uma peça por linha, em todos
+      os formatos.</p>
+
     <label class="campo" id="campoHead" hidden><span>Chamada <i class="conta" id="cHead"></i></span>
       <input type="text" id="headline" placeholder="Insira a nova chamada" maxlength="120"></label>
     <label class="campo" id="campoCta" hidden><span>Botão <i class="conta" id="cCta"></i></span>
@@ -1231,13 +1241,17 @@ header .saldo.apertado .fio i{background:var(--err)}
   <!-- depois da entrega o rodapé virava um balcão de cinco botões do mesmo
        tamanho. Baixar é o que se faz sempre; refazer fundo, animar e montar a
        apresentação são ocasionais e cabem atrás de um "mais" -->
+  <!-- a campanha por tabela estava dentro do "Mais", junto do PDF e do refazer
+       fundos. Ela não é acabamento ocasional: é outro trabalho inteiro, e foi
+       ali que se foi procurar e não se achou. Fica à vista, e só nas peças em
+       que ela de fato acontece -->
+  <button class="secund" id="btnCampanha" hidden
+    title="Uma planilha com produto, preço e oferta vira uma peça por linha, em todos os formatos">Campanha por tabela</button>
   <div class="mais" id="mais" style="display:none">
     <button class="secund" id="btnMais" aria-expanded="false">Mais ⌄</button>
     <div class="menu" id="menuMais" hidden>
       <button type="button" id="btnPdf"
         title="Capa, a arte aprovada e uma página por formato">Apresentação em PDF</button>
-      <button type="button" id="btnCampanha"
-        title="Uma planilha com produto, preço e oferta vira uma peça por linha, em todos os formatos">Campanha por tabela</button>
       <button type="button" id="btnAnimar">Animar as peças</button>
       <button type="button" id="btnFinal"
         title="Refaz só os fundos que saíram com ressalva, insistindo no generativo. Mantém a diagramação que você ajustou.">Refazer fundos</button>
@@ -2132,7 +2146,7 @@ async function acompanhar(){
         // há o que refazer, e botão que falha é pior do que botão ausente
         const f=$('#btnFinal'); f.hidden = !!(d.final || d.arquivado);
         f.onclick = finalizar;
-        $('#mais').style.display = [pf, a, cpb, f].some(b => !b.hidden) ? '' : 'none';
+        $('#mais').style.display = [pf, a, f].some(b => !b.hidden) ? '' : 'none';
       }
       document.querySelectorAll('.pulsa').forEach(b => b.classList.remove('pulsa'));
       if (d.erro) aviso(d.erro);

@@ -595,6 +595,18 @@ class TestORodapeTemUmDestaque:
             f"o menu tem {len(self.botoes_do_menu(tela))} botões e a decisão "
             f"conta {len(contados)}: {contados}")
 
+    def test_a_campanha_por_tabela_fica_a_vista(self, tela):
+        """Ela estava dentro do "Mais", ao lado do PDF e do refazer fundos, e
+        foi exatamente ali que a Ligia foi procurar e não achou: "não consegui
+        ver onde subo a tabela".
+
+        O "Mais" guarda acabamento ocasional. A campanha por tabela é outro
+        trabalho inteiro, e quem abriu a plataforma para fazer varejo precisa
+        enxergá-la sem abrir menu nenhum."""
+        assert "btnCampanha" not in self.botoes_do_menu(tela)
+        rodape = tela.split("<footer>")[1].split("</footer>")[0]
+        assert 'id="btnCampanha"' in rodape
+
     def test_o_menu_fecha_clicando_fora_e_com_esc(self, tela):
         assert "!e.target.closest('#mais')" in tela
         assert "$('#menuMais').hidden = true;" in tela
@@ -1731,3 +1743,22 @@ class TestOPainelDaCampanha:
         assert "produto${vs.length>1?'s':''}, ${n} peça" in corrido
         # a frase tem plural dentro ("precisa"/"precisam"): o pedaço comum
         assert "do seu olho" in corrido
+
+
+class TestADicaDaCampanhaDeVarejo:
+    """A planilha só pode entrar depois que as peças existem: é nelas que ela
+    aponta. Mas quem tem uma campanha de varejo sabe disso antes de subir a
+    arte, e a coluna da esquerda não dizia nada até o trabalho acabar."""
+
+    def test_a_dica_existe_na_coluna_de_subir(self, tela):
+        assert 'class="dicaCampanha"' in tela
+
+    def test_a_dica_diz_o_nome_do_botao_e_onde_ele_esta(self, tela):
+        trecho = tela.split('class="dicaCampanha"')[1][:600]
+        assert "Campanha por tabela" in trecho
+        assert "rodapé" in trecho
+
+    def test_a_dica_vem_depois_dos_modos(self, tela):
+        """Solta no alto ela viraria recado geral da tela. Ela é o que vem
+        depois de escolher como desdobrar."""
+        assert tela.index('class="modos"') < tela.index('class="dicaCampanha"')
