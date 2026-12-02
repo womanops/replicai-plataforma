@@ -348,6 +348,80 @@ header .campanhas:hover{color:var(--fg)}
   border-left:2px solid var(--err);padding-left:11px}
 
 /* ---------- animar ---------- */
+/* CAMPANHA POR TABELA. Quatro passos numa folha só, cada um destravando o
+   seguinte: subir a planilha antes de ligar as colunas não é preferência de
+   ordem, é a única ordem em que a tela tem o que mostrar. */
+#cpv{position:fixed;inset:0;z-index:155;background:rgba(0,0,0,.72);
+  display:grid;place-items:center;padding:24px}
+#cpv.hidden{display:none}
+#cpv .folha{max-width:min(1040px,94vw)}
+#cpv .passos{list-style:none;margin:0;padding:0;display:grid;gap:16px}
+#cpv .passo{border:1px solid var(--linha);border-radius:12px;padding:16px;
+  background:var(--painel2)}
+#cpv .passo[aria-disabled="true"]{opacity:.4;pointer-events:none}
+#cpv h3{margin:0 0 10px;font:500 11px var(--mono);letter-spacing:.14em;
+  text-transform:uppercase;color:var(--mut);display:flex;align-items:center;gap:10px}
+#cpv h3 i{font-style:normal;width:21px;height:21px;border-radius:50%;flex:none;
+  display:grid;place-items:center;background:var(--sinal);color:#0E0A0C;font-size:11px}
+#cpv h3 em{font-style:normal;margin-left:auto;color:var(--sinal);
+  text-transform:none;letter-spacing:.03em;font-size:11px}
+.cpvZona{width:100%;border:1px dashed var(--linha);border-radius:10px;padding:20px 16px;
+  background:transparent;color:var(--mut);font-size:13px;cursor:pointer;display:grid;gap:6px}
+.cpvZona u{color:var(--texto)}
+.cpvZona small{font:500 10.5px var(--mono);letter-spacing:.12em;text-transform:uppercase}
+.cpvZona.sobre{border-color:var(--sinal);color:var(--texto)}
+#cpv .arte{position:relative;margin-top:10px;max-width:520px}
+#cpv .arte img{display:block;width:100%;border-radius:10px;
+  border:1px solid var(--linha);background:#000}
+#cpv .alvo{position:absolute;border:1.5px solid rgba(var(--fgRGB),.75);border-radius:4px;
+  background:rgba(14,10,12,.22);cursor:pointer;padding:0;
+  /* o anel escuro por fora é o que faz o contorno existir sobre a metade
+     branca da peça de varejo: contorno claro sozinho some ali */
+  box-shadow:0 0 0 1px rgba(14,10,12,.55), inset 0 0 0 1px rgba(14,10,12,.35)}
+#cpv .alvo:hover{border-color:var(--sinal)}
+#cpv .alvo.ligado{border-color:var(--sinal);background:rgba(182,255,60,.16);
+  box-shadow:0 0 0 1px rgba(14,10,12,.55)}
+#cpv .alvo b{position:absolute;left:-1px;top:100%;margin-top:3px;white-space:nowrap;
+  font:500 10px var(--mono);background:var(--sinal);color:#0E0A0C;padding:1px 5px;
+  border-radius:3px}
+#cpv .menuCol{position:absolute;z-index:3;background:var(--painel);
+  border:1px solid var(--linha);border-radius:10px;padding:6px;min-width:200px;
+  box-shadow:0 12px 30px rgba(0,0,0,.55);display:grid;gap:2px;max-height:230px;overflow:auto}
+#cpv .menuCol button{text-align:left;background:transparent;border:0;color:var(--texto);
+  padding:7px 9px;border-radius:7px;font-size:12.5px;cursor:pointer;display:flex;gap:8px;
+  width:100%}
+#cpv .menuCol button:hover{background:var(--painel2)}
+#cpv .menuCol button span{margin-left:auto;color:var(--mut);font:500 10px var(--mono);
+  text-transform:uppercase;letter-spacing:.08em}
+#cpv .menuCol .tira{color:var(--err)}
+#cpv .lado{display:grid;grid-template-columns:minmax(0,1fr) minmax(210px,290px);gap:18px;
+  align-items:start}
+#cpv .ligas{display:grid;gap:7px;font-size:12.5px;align-content:start}
+#cpv .liga{display:flex;align-items:center;gap:8px;border:1px solid var(--linha);
+  border-radius:8px;padding:8px 10px;flex-wrap:wrap}
+/* no celular o botão quebrava em três linhas dentro da própria caixa */
+#cpv .liga .secund{margin-left:auto}
+#cpv .liga b{font-weight:500}
+#cpv .liga i{font-style:normal;color:var(--mut)}
+#cpv .liga select{margin-left:auto;background:var(--painel);border:1px solid var(--linha);
+  color:var(--texto);border-radius:6px;padding:3px 6px;font:500 10.5px var(--mono);
+  text-transform:uppercase;letter-spacing:.06em}
+#cpv .nada{color:var(--mut);font-size:12.5px;line-height:1.5;margin:0}
+#cpv .resumo{font-size:12.5px;color:var(--mut);line-height:1.6;margin-top:12px}
+#cpv .resumo b{color:var(--texto);font-weight:500}
+#cpv .grade{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));
+  gap:10px;margin-top:12px}
+#cpv .grade figure{margin:0}
+#cpv .grade img{width:100%;border-radius:8px;border:1px solid var(--linha);display:block;
+  background:#000}
+#cpv .grade figcaption{font:500 10px var(--mono);color:var(--mut);margin-top:5px;
+  letter-spacing:.08em;text-transform:uppercase}
+#cpv .alerta{border-left:2px solid var(--sinal);padding-left:10px;margin-top:12px;
+  color:var(--mut);font-size:12px;line-height:1.55}
+#cpv .alerta b{color:var(--texto);font-weight:500}
+#cpv .conta{font:500 12px var(--mono);color:var(--texto);margin-bottom:10px}
+#cpv .fechar{margin-top:16px}
+@media (max-width:760px){ #cpv .lado{grid-template-columns:1fr} }
 #animar{position:fixed;inset:0;z-index:150;background:rgba(0,0,0,.72);
   display:grid;place-items:center;padding:24px}
 #animar.hidden{display:none}
@@ -909,6 +983,51 @@ header .saldo.apertado .fio i{background:var(--err)}
   </div>
 </div>
 
+<div id="cpv" class="hidden">
+  <div class="folha">
+    <h2>Campanha por tabela</h2>
+    <p>Uma arte, muitos produtos. A planilha troca o que muda de linha para linha —
+      nome, preço, oferta, foto — e o layout fica como está.</p>
+    <ol class="passos">
+      <li class="passo" id="cpvP1">
+        <h3><i>1</i> A planilha <em id="cpvOk1" hidden></em></h3>
+        <button type="button" class="cpvZona" id="cpvZona">
+          <span>Arraste a planilha aqui ou <u>escolha o arquivo</u></span>
+          <small>CSV ou XLSX &middot; uma linha por produto</small></button>
+        <input type="file" id="cpvArquivo" hidden accept=".csv,.tsv,.txt,.xlsx,.xlsm">
+        <div class="resumo" id="cpvResumo" hidden></div>
+      </li>
+      <li class="passo" id="cpvP2" aria-disabled="true">
+        <h3><i>2</i> O que troca <em id="cpvOk2" hidden></em></h3>
+        <div class="lado">
+          <div>
+            <p class="nada">Clique na arte, em cima do que muda de produto para produto.
+              Cada clique abre as colunas da sua planilha.</p>
+            <div class="arte" id="cpvArte"></div>
+          </div>
+          <div class="ligas" id="cpvLigas"></div>
+        </div>
+      </li>
+      <li class="passo" id="cpvP3" aria-disabled="true">
+        <h3><i>3</i> Confira uma <em id="cpvOk3" hidden></em></h3>
+        <p class="nada">Uma linha desenhada em todos os formatos, antes das outras.
+          Não gasta franquia.</p>
+        <div class="liga" style="margin-top:10px">
+          <b>Qual linha</b><select id="cpvLinha"></select>
+          <button type="button" class="secund" id="cpvVer">Ver esta linha</button>
+        </div>
+        <div id="cpvPrevia"></div>
+      </li>
+      <li class="passo" id="cpvP4" aria-disabled="true">
+        <h3><i>4</i> Rodar</h3>
+        <div class="conta" id="cpvConta"></div>
+        <button class="acao" id="cpvRodar">Rodar a campanha</button>
+      </li>
+    </ol>
+    <button class="secund fechar" id="cpvFechar">Fechar</button>
+  </div>
+</div>
+
 <header>
   <a class="marca" href="/" title="ReplicAI"><img src="/assets/replicai-horizontal-escuro.svg" alt="ReplicAI"></a>
   <span id="quemCompoe" class="quem"></span>
@@ -1068,6 +1187,8 @@ header .saldo.apertado .fio i{background:var(--err)}
     <div class="menu" id="menuMais" hidden>
       <button type="button" id="btnPdf"
         title="Capa, a arte aprovada e uma página por formato">Apresentação em PDF</button>
+      <button type="button" id="btnCampanha"
+        title="Uma planilha com produto, preço e oferta vira uma peça por linha, em todos os formatos">Campanha por tabela</button>
       <button type="button" id="btnAnimar">Animar as peças</button>
       <button type="button" id="btnFinal"
         title="Refaz só os fundos que saíram com ressalva, insistindo no generativo. Mantém a diagramação que você ajustou.">Refazer fundos</button>
@@ -1724,7 +1845,7 @@ function limparPainel(){
   // o rodapé: baixar, PDF, animar e exportação final só reaparecem quando
   // houver peça pronta de novo
   $('#btnZip').style.display = 'none';
-  for (const id of ['btnPdf', 'btnAnimar', 'btnFinal']) $('#' + id).hidden = true;
+  for (const id of ['btnPdf', 'btnAnimar', 'btnCampanha', 'btnFinal']) $('#' + id).hidden = true;
   // o Replicar some ao mandar rodar e nunca voltava: subir outra arte depois
   // de uma entrega deixava a tela sem como mandar a próxima, e a saída era
   // recarregar o navegador
@@ -1869,7 +1990,10 @@ async function acompanhar(){
     // posição para dizer isso trazia de volta o "Replicando" com nada
     // acontecendo sempre que a fila não soubesse responder
     const esperando = d.status === 'na fila';
-    $('#conta').textContent = v.status === 'rodando' || v.status === 'na fila' ? 'Animando'
+    const cp = d.campanha || {};
+    const naCampanha = ['rodando','na fila'].includes(cp.status||'');
+    $('#conta').textContent = naCampanha ? 'Campanha'
+      : v.status === 'rodando' || v.status === 'na fila' ? 'Animando'
       : esperando ? 'Na fila'
       : andando ? 'Replicando'
       : d.status === 'pronto' ? 'Pronto' : d.status === 'parcial' ? 'Pronto com ressalvas' : 'Deu erro';
@@ -1886,6 +2010,9 @@ async function acompanhar(){
                                  + ` · ${v.feito ?? (v.prontos||[]).length} de `
                                  + `${v.total || (v.formatos||[]).length} vídeos`
       : v.status === 'na fila' ? 'na fila do vídeo'
+      : cp.status === 'rodando' ? `${cp.feito ?? 0} de ${cp.total ?? 0} peças`
+                                  + (cp.agora ? ' · ' + cp.agora : '')
+      : cp.status === 'na fila' ? 'na fila da campanha'
       : andando && p && p.etapa ? `${p.etapa}${p.formato ? ' · ' + p.formato : ''} · ${p.feito} de ${p.total}`
       : andando ? `${feitas} de ${total}`
       : erradas ? `${feitas} entregue${feitas>1?'s':''}, ${erradas} não saiu. Passe o mouse para ver por quê.`
@@ -1896,6 +2023,7 @@ async function acompanhar(){
            : 'Baixe se aprovou, ou ajuste a diagramação e baixe depois.');
 
     const andandoAlgo = andando || ['rodando','na fila'].includes(v.status||'')
+                        || naCampanha
                         || ['rodando','na fila'].includes((d.ajuste||{}).status||'');
     const f = fracao(d);
     // quem pinta a trilha e a porcentagem é `espelhar`, e só ele: duas mãos no
@@ -1913,6 +2041,7 @@ async function acompanhar(){
 
     const parado = ['pronto','parcial','erro'].includes(d.status)
                 && !['rodando','na fila'].includes(v.status || '')
+                && !naCampanha
                 && !['rodando','na fila'].includes((d.ajuste||{}).status || '');
     if (parado){
       clearInterval(pulso);
@@ -1927,12 +2056,18 @@ async function acompanhar(){
         const pf=$('#btnPdf'); pf.hidden = !temPdf;
         pf.onclick = () => open(`/jobs/${job}/arquivos/apresentacao.pdf`, '_blank');
         const a=$('#btnAnimar'); a.hidden = false; a.onclick=abrirAnimar;
+        // a campanha por tabela só faz sentido sobre peça montada, e só com
+        // camada nomeada para a planilha apontar: a arte achatada não tem onde
+        // trocar nada, e oferecer seria prometer o que não acontece
+        const cpb=$('#btnCampanha');
+        cpb.hidden = d.modo === 'sem' && !d.psd;
+        cpb.onclick = abrirCampanha;
         // a exportação final só aparece enquanto o trabalho ainda é rascunho —
         // e some de vez quando o bruto foi apagado por idade: sem a arte não
         // há o que refazer, e botão que falha é pior do que botão ausente
         const f=$('#btnFinal'); f.hidden = !!(d.final || d.arquivado);
         f.onclick = finalizar;
-        $('#mais').style.display = [pf, a, f].some(b => !b.hidden) ? '' : 'none';
+        $('#mais').style.display = [pf, a, cpb, f].some(b => !b.hidden) ? '' : 'none';
       }
       document.querySelectorAll('.pulsa').forEach(b => b.classList.remove('pulsa'));
       if (d.erro) aviso(d.erro);
@@ -2590,6 +2725,294 @@ async function abrirAnimar(){
   }
   $('#animar').classList.remove('hidden');
 }
+// ---- CAMPANHA POR TABELA ---------------------------------------------------
+// Quatro passos, e cada um só destrava com o anterior resolvido. Não é rigor
+// de formulário: sem a planilha não há coluna para ligar, sem ligação não há o
+// que prever, e sem prévia a pessoa aprova no escuro quarenta peças.
+const cpv = { colunas:[], tipos:{}, linhas:0, exemplo:{}, alvos:[], canvas:{},
+              saida:'', ligas:{} };
+
+function cpvPasso(n, liberado, recado){
+  $('#cpvP'+n).setAttribute('aria-disabled', liberado ? 'false' : 'true');
+  const ok = $('#cpvOk'+n);
+  if (ok){ ok.hidden = !recado; ok.textContent = recado || ''; }
+}
+
+async function abrirCampanha(){
+  let d, tudo = {};
+  try {
+    d = await (await fetch(`/jobs/${job}/campanha/alvos`)).json();
+    tudo = await (await fetch(`/jobs/${job}`)).json();
+  }
+  catch(e){ aviso('Não consegui falar com o servidor.'); return; }
+  if (!d.alvos || !d.alvos.length){
+    aviso('Esta arte não tem camadas nomeadas: não há o que a planilha possa trocar.');
+    return;
+  }
+  Object.assign(cpv, { alvos:d.alvos, canvas:d.canvas||{}, saida:d.saida,
+                       formatos: tudo.prontas || [],
+                       colunas:[], tipos:{}, linhas:0, exemplo:{}, ligas:{} });
+  $('#cpvResumo').hidden = true;
+  $('#cpvPrevia').innerHTML = '';
+  $('#cpvLigas').innerHTML = '';
+  for (const n of [2,3,4]) cpvPasso(n, false, '');
+  cpvPasso(1, true, '');
+  cpvPintarArte();
+  $('#cpv').classList.remove('hidden');
+}
+
+// A ARTE COM AS ÁREAS POR CIMA. A caixa de cada elemento está em pixels da
+// peça e a imagem na tela está noutro tamanho: sem o canvas as áreas pousavam
+// em qualquer lugar menos em cima do que representam.
+function cpvPintarArte(){
+  const cx = $('#cpvArte');
+  const W = cpv.canvas.w || 1, H = cpv.canvas.h || 1;
+  cx.innerHTML = `<img src="/jobs/${job}/arquivos/${esc(cpv.saida)}" alt="a arte-base">`;
+  for (const a of cpv.alvos){
+    const b = a.box || {};
+    const el = document.createElement('button');
+    el.type = 'button'; el.className = 'alvo';
+    el.style.left = (100*(b.x||0)/W)+'%'; el.style.top = (100*(b.y||0)/H)+'%';
+    el.style.width = (100*(b.w||0)/W)+'%'; el.style.height = (100*(b.h||0)/H)+'%';
+    el.title = a.texto ? `${a.nome} — "${a.texto}"` : a.nome;
+    el.onclick = ev => { ev.stopPropagation(); cpvMenu(a, el); };
+    cx.appendChild(el);
+  }
+  cpvPintarLigas();
+}
+
+// O MENU DE COLUNAS. Abre no alvo clicado e mostra o valor de exemplo de cada
+// coluna: "Arroz tipo 1 5kg" diz o que vai entrar ali; "coluna 3" não diz nada.
+function cpvMenu(alvo, botao){
+  document.querySelectorAll('#cpv .menuCol').forEach(m => m.remove());
+  if (!cpv.colunas.length){ aviso('Suba a planilha primeiro.'); return; }
+  const m = document.createElement('div');
+  m.className = 'menuCol';
+  const baixo = parseFloat(botao.style.top) > 55;
+  m.style.left = botao.style.left;
+  if (baixo) m.style.bottom = `calc(100% - ${botao.style.top})`;
+  else m.style.top = `calc(${botao.style.top} + ${botao.style.height})`;
+  const usadas = new Set(Object.values(cpv.ligas).map(l => l.coluna));
+  for (const col of cpv.colunas){
+    const b = document.createElement('button');
+    b.type = 'button';
+    const ex = String(cpv.exemplo[col] ?? '').slice(0, 22);
+    b.innerHTML = `<b>${esc(col)}</b><span>${esc(ex)}</span>`;
+    // coluna já usada noutro lugar continua clicável, e mudar de lugar é
+    // mover, não duplicar: duas colunas no mesmo alvo o servidor recusa
+    if (usadas.has(col)) b.style.opacity = '.55';
+    b.onclick = () => {
+      for (const k of Object.keys(cpv.ligas))
+        if (cpv.ligas[k].coluna === col) delete cpv.ligas[k];
+      cpv.ligas[alvo.nome] = { coluna: col, tipo: cpv.tipos[col] || 'texto' };
+      m.remove(); cpvPintarArte(); cpvRever();
+    };
+    m.appendChild(b);
+  }
+  if (cpv.ligas[alvo.nome]){
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'tira';
+    b.innerHTML = '<b>não trocar nada aqui</b>';
+    b.onclick = () => { delete cpv.ligas[alvo.nome]; m.remove();
+                        cpvPintarArte(); cpvRever(); };
+    m.appendChild(b);
+  }
+  $('#cpvArte').appendChild(m);
+}
+$('#cpv').addEventListener('click', e => {
+  if (!e.target.closest('.menuCol') && !e.target.closest('.alvo'))
+    document.querySelectorAll('#cpv .menuCol').forEach(m => m.remove());
+});
+
+function cpvPintarLigas(){
+  // a etiqueta no alvo, para a ligação ser visível NA ARTE e não só na lista
+  for (const el of $('#cpvArte').querySelectorAll('.alvo')) el.classList.remove('ligado');
+  const alvos = [...$('#cpvArte').querySelectorAll('.alvo')];
+  cpv.alvos.forEach((a, i) => {
+    const liga = cpv.ligas[a.nome];
+    if (liga && alvos[i]){
+      alvos[i].classList.add('ligado');
+      alvos[i].innerHTML = `<b>${esc(liga.coluna)}</b>`;
+    } else if (alvos[i]) alvos[i].innerHTML = '';
+  });
+
+  const cx = $('#cpvLigas');
+  const nomes = Object.keys(cpv.ligas);
+  if (!nomes.length){
+    cx.innerHTML = `<p class="nada">Nada ligado ainda. O que você não ligar fica
+      igual em todas as peças — o logo e a tarja de legal costumam ser assim.</p>`;
+    return;
+  }
+  cx.innerHTML = '';
+  for (const nome of nomes){
+    const liga = cpv.ligas[nome];
+    const linha = document.createElement('div');
+    linha.className = 'liga';
+    linha.innerHTML = `<b>${esc(liga.coluna)}</b><i>&rarr; ${esc(nome)}</i>`;
+    const s = document.createElement('select');
+    // o TIPO decide o que acontece com o valor antes de virar tinta, e o
+    // palpite do servidor chega marcado: quem confirma é quem assina
+    for (const [v, rot] of [['texto','texto'],['preco','preço'],['imagem','foto']]){
+      const o = document.createElement('option');
+      o.value = v; o.textContent = rot; o.selected = liga.tipo === v;
+      s.appendChild(o);
+    }
+    s.onchange = () => { liga.tipo = s.value; cpvRever(); };
+    linha.appendChild(s);
+    cx.appendChild(linha);
+  }
+}
+
+function cpvDepara(){
+  return Object.entries(cpv.ligas)
+    .map(([alvo, l]) => ({ coluna: l.coluna, alvo, tipo: l.tipo }));
+}
+
+function cpvRever(){
+  cpvPintarLigas();
+  const ligadas = Object.keys(cpv.ligas).length;
+  cpvPasso(2, true, ligadas ? `${ligadas} ligada${ligadas>1?'s':''}` : '');
+  cpvPasso(3, ligadas > 0, '');
+  cpvPasso(4, ligadas > 0, '');
+  const formatos = (cpv.formatos || []).length;
+  $('#cpvConta').textContent = (ligadas && cpv.linhas && formatos)
+    ? `${cpv.linhas} produto${cpv.linhas>1?'s':''} × ${formatos} formato${formatos>1?'s':''} = `
+      + `${cpv.linhas*formatos} peças`
+    : '';
+}
+
+// ---- passo 1: a planilha ----
+$('#cpvZona').onclick = () => $('#cpvArquivo').click();
+$('#cpvArquivo').onchange = e => { if (e.target.files[0]) cpvSubirTabela(e.target.files[0]); };
+for (const [ev, fn] of [['dragover', e => { e.preventDefault(); $('#cpvZona').classList.add('sobre'); }],
+                        ['dragleave', () => $('#cpvZona').classList.remove('sobre')],
+                        ['drop', e => { e.preventDefault(); $('#cpvZona').classList.remove('sobre');
+                                        const f = e.dataTransfer.files[0]; if (f) cpvSubirTabela(f); }]])
+  $('#cpvZona').addEventListener(ev, fn);
+
+async function cpvSubirTabela(arquivo){
+  const fd = new FormData(); fd.set('tabela', arquivo);
+  let d;
+  try {
+    const r = await fetch(`/jobs/${job}/campanha/tabela`, { method:'POST', body: fd });
+    d = await r.json();
+    if (!r.ok){ aviso(d.detail || 'Não consegui ler essa planilha.'); return; }
+  } catch(e){ aviso('Não consegui falar com o servidor.'); return; }
+
+  Object.assign(cpv, { colunas:d.colunas, tipos:d.tipos||{}, linhas:d.linhas,
+                       exemplo:d.exemplo||{} });
+  const sel = $('#cpvLinha'); sel.innerHTML = '';
+  for (let i = 1; i <= Math.min(d.linhas, 200); i++){
+    const o = document.createElement('option');
+    o.value = i; o.textContent = `${i} · ${String(Object.values(d.exemplo)[0]||'').slice(0,28)}`;
+    if (i > 1) o.textContent = `linha ${i}`;
+    sel.appendChild(o);
+  }
+  // o que a planilha tinha de torto não recusa a campanha, mas aparece: linha
+  // em branco no fim, coluna sem nome, cabeçalho repetido
+  $('#cpvResumo').hidden = false;
+  $('#cpvResumo').innerHTML =
+    `<b>${d.linhas}</b> produto${d.linhas>1?'s':''} · <b>${d.colunas.length}</b> coluna`
+    + `${d.colunas.length>1?'s':''}: ${d.colunas.map(c => esc(c)).join(', ')}`
+    + ((d.avisos||[]).length
+       ? `<div class="alerta">${d.avisos.map(a => esc(a)).join('<br>')}</div>` : '');
+  cpvPasso(1, true, 'pronta');
+  cpvPasso(2, true, '');
+  cpvRever();
+}
+
+// ---- passo 3: a prévia de uma linha ----
+$('#cpvVer').onclick = async () => {
+  const fd = new FormData();
+  fd.set('depara', JSON.stringify(cpvDepara()));
+  fd.set('linha', $('#cpvLinha').value || 1);
+  $('#cpvVer').disabled = true;
+  $('#cpvPrevia').innerHTML = '<p class="nada" style="margin-top:12px">Desenhando…</p>';
+  try {
+    const r = await fetch(`/jobs/${job}/campanha/previa`, { method:'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok){ aviso(d.detail || 'Não deu para desenhar a prévia.');
+                $('#cpvPrevia').innerHTML = ''; $('#cpvVer').disabled = false; return; }
+  } catch(e){ aviso('Não consegui falar com o servidor.');
+              $('#cpvVer').disabled = false; return; }
+  cpvEsperarPrevia();
+};
+
+async function cpvEsperarPrevia(){
+  for (let i = 0; i < 120; i++){
+    await new Promise(r => setTimeout(r, 2000));
+    let d; try { d = await (await fetch(`/jobs/${job}`)).json(); } catch(e){ continue; }
+    const pv = (d.campanha || {}).previa || {};
+    if (['pronto','erro'].includes(pv.status)){ cpvPintarPrevia(pv); return; }
+  }
+  $('#cpvVer').disabled = false;
+  $('#cpvPrevia').innerHTML = '<p class="nada" style="margin-top:12px">A prévia demorou '
+    + 'mais do que o normal. Tente de novo.</p>';
+}
+
+// O TEXTO QUE NÃO COUBE. É o defeito número um da campanha por planilha, e ele
+// não aparece na linha da tabela: "Arroz 5kg" e "Detergente líquido concentrado
+// neutro 500ml" entram na mesma caixa, e só o segundo invade o preço. Por isso
+// a prévia mostra a linha de NOME MAIS LONGO quando ela existe — e por isso
+// este aviso diz em QUAL formato, porque quase nunca é em todos.
+function cpvApertadas(apertadas){
+  const ent = Object.entries(apertadas || {});
+  if (!ent.length) return '';
+  return `<div class="alerta"><b>Não coube na caixa:</b><br>`
+    + ent.map(([f, quais]) => `${esc(quais.join(', '))} em ${esc(f)}`).join('<br>')
+    + `<br><span style="opacity:.75">A letra já diminuiu até o limite. Nas linhas de
+       nome mais longo isso vai se repetir: dê mais caixa a esse texto na arte-base,
+       ou encurte o nome na planilha.</span></div>`;
+}
+
+function cpvPintarPrevia(pv){
+  $('#cpvVer').disabled = false;
+  const t = Date.now();          // sem isto o navegador mostra a prévia anterior
+  const cx = $('#cpvPrevia');
+  if (!pv.pecas || !pv.pecas.length){
+    cx.innerHTML = `<div class="alerta"><b>Não saiu nenhuma peça nesta linha.</b><br>`
+      + Object.entries(pv.falhas || {}).map(([f, e]) => `${esc(f)}: ${esc(e)}`).join('<br>')
+      + `</div>`;
+    return;
+  }
+  cx.innerHTML = `<div class="grade">` + pv.pecas.map(id =>
+      `<figure><img src="/jobs/${job}/arquivos/${esc(id)}.png?t=${t}" alt="${esc(id)}">`
+      + `<figcaption>${esc(id.split('--')[1] || id)}</figcaption></figure>`).join('')
+    + `</div>`
+    + cpvApertadas(pv.apertadas)
+    + ((pv.avisos || []).length
+       ? `<div class="alerta"><b>Nesta linha:</b><br>${pv.avisos.map(a => esc(a)).join('<br>')}</div>`
+       : '')
+    + (Object.keys(pv.falhas || {}).length
+       ? `<div class="alerta"><b>Não desenhou:</b><br>`
+         + Object.entries(pv.falhas).map(([f, e]) => `${esc(f)}: ${esc(e)}`).join('<br>')
+         + `</div>` : '');
+  cpvPasso(3, true, pv.rotulo ? `${pv.rotulo}` : 'conferida');
+}
+
+// ---- passo 4: rodar ----
+$('#cpvRodar').onclick = async () => {
+  const fd = new FormData(); fd.set('depara', JSON.stringify(cpvDepara()));
+  $('#cpvRodar').disabled = true;
+  try {
+    const r = await fetch(`/jobs/${job}/campanha`, { method:'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok){ aviso(d.detail || 'Não deu para rodar a campanha.');
+                $('#cpvRodar').disabled = false; return; }
+    $('#cpv').classList.add('hidden');
+    // o aviso vem antes da primeira resposta do servidor: entre clicar e o
+    // worker começar, a tela ficava igual à de antes do clique
+    $('#conta').textContent = 'Campanha';
+    $('#detalhe').textContent = `0 de ${d.pecas} peças…`;
+    espelhar(true, null);
+    acompanhar();
+  } catch(e){ aviso('Não consegui falar com o servidor.'); }
+  $('#cpvRodar').disabled = false;
+};
+
+$('#cpvFechar').onclick = () => $('#cpv').classList.add('hidden');
+$('#cpv').onclick = e => { if (e.target.id === 'cpv') $('#cpv').classList.add('hidden'); };
+
 $('#animar').onclick = e => { if (e.target.id === 'animar') $('#animar').classList.add('hidden'); };
 $('#pranchetas').onclick = e => { if (e.target.id === 'pranchetas') aviso('Escolha uma prancheta para seguir.'); };
 

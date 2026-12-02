@@ -438,3 +438,37 @@ def palpite_de_tipo(coluna: str, amostra: list[str]) -> str:
     if valores and com_dinheiro >= len(valores) / 2:
         return PRECO
     return TEXTO
+
+
+# --- o texto que não coube ---------------------------------------------------
+
+def o_que_nao_coube(pasta: Path, peca_id: str, peca: dict) -> list[str]:
+    """Que textos estouraram a caixa nesta peça, pelo relatório do render.
+
+    É o defeito número um da campanha por planilha, e ele não aparece na
+    linha: "Arroz 5kg" e "Detergente líquido concentrado neutro 500ml" entram
+    na mesma caixa, e só o segundo invade o preço. Quem vê é o navegador, na
+    hora de desenhar — e o relatório já dizia, era a campanha que não lia.
+
+    Volta o NOME DA CAMADA, não o índice: é por ele que a pessoa reconhece o
+    que precisa olhar, e é o mesmo nome do de-para que ela acabou de montar.
+    """
+    import json
+
+    arq = Path(pasta) / "pecas" / f"{peca_id}.report.json"
+    if not arq.exists():
+        return []
+    try:
+        rel = json.loads(arq.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+    elementos = peca.get("elementos") or []
+    apertados = []
+    for i, e in enumerate(rel.get("elementos") or []):
+        if str(e.get("overflow") or "0") != "1" or i >= len(elementos):
+            continue
+        dono = elementos[i]
+        nome = dono.get("camada") or dono.get("papel") or f"elemento {i + 1}"
+        if nome not in apertados:
+            apertados.append(nome)
+    return apertados

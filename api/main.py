@@ -1582,6 +1582,11 @@ def para_entregar(estado: dict, itens: list[dict]) -> list[dict]:
     pediu duas peças tinha de garimpar as duas no meio.
     """
     prontas = list(estado.get("prontas") or [])
+    # as peças da campanha de varejo entram também: são elas que a pessoa foi
+    # buscar. Sem isto, quem rodou 228 peças baixava as 6 da arte-base e
+    # achava que a campanha não tinha saído
+    prontas += [pid for v in ((estado.get("campanha") or {}).get("variacoes") or [])
+                for pid in (v.get("pecas") or [])]
     # o PDF entra: é ele que se manda para o cliente aprovar, e sem ele o
     # pacote volta a ser oito arquivos soltos para quem recebe adivinhar.
     # A cópia em dobro entra também: o arquivo do formato tem o tamanho que a
@@ -1597,6 +1602,28 @@ def para_entregar(estado: dict, itens: list[dict]) -> list[dict]:
     return fica or itens          # nada reconhecido: melhor tudo do que nada
 
 
+def _pastas_da_campanha(estado: dict) -> dict[str, str]:
+    """Onde cada peça de campanha cai dentro do zip.
+
+    `v03--ig-feed-1x1.png` solto no meio de 228 arquivos não diz de que
+    produto é. Agrupado por produto — `03-detergente-liquido/ig-feed-1x1.png` —
+    o pacote é o que a agência manda para o cliente sem reorganizar nada.
+
+    O nome da pasta vem da planilha, que é texto de fora: passa pelo mesmo
+    apelido dos identificadores, então barra e ponto-ponto não viram caminho.
+    """
+    onde = {}
+    for v in ((estado.get("campanha") or {}).get("variacoes") or []):
+        rotulo = trabalhos.apelido(v.get("rotulo") or "")
+        pasta = f"{int(v.get('linha') or 0):02d}" + (f"-{rotulo}" if rotulo else "")
+        for pid in (v.get("pecas") or []):
+            formato = pid.split("--", 1)[-1]
+            onde[f"{pid}.png"] = f"{pasta}/{formato}.png"
+            onde[f"{pid}@{ESCALA_DO_RENDER}x.png"] = \
+                f"{pasta}/{formato}@{ESCALA_DO_RENDER}x.png"
+    return onde
+
+
 @app.get("/jobs/{job}/zip")
 def zip_do_trabalho(job: str, c: contas.Conta = Depends(quem_e)):
     """As peças num arquivo só. Baixar peça por peça é o que mais irrita quem
@@ -1609,10 +1636,12 @@ def zip_do_trabalho(job: str, c: contas.Conta = Depends(quem_e)):
     itens = para_entregar(estado, trabalhos.entregas(c.id, job))
     if not itens:
         raise HTTPException(404, "este trabalho ainda não tem entregas")
+    pastas = _pastas_da_campanha(estado)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         for it in itens:
-            z.write(pasta / it["nome"], Path(it["nome"]).name)
+            nome = Path(it["nome"]).name
+            z.write(pasta / it["nome"], pastas.get(nome, nome))
     buf.seek(0)
     return StreamingResponse(
         buf, media_type="application/zip",

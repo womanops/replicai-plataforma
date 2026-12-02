@@ -472,3 +472,116 @@ class TestOQueATelaDeClicarRecebe:
         assert d["canvas"] == {"w": 300, "h": 250}
         assert d["saida"].endswith(".png")
         assert d["alvos"][0]["box"]["w"] == 200
+
+
+class TestOTextoQueNaoCoube:
+    """O defeito número um da campanha por planilha, e ele não aparece na linha
+    da tabela: "Arroz 5kg" e "Detergente líquido concentrado neutro 500ml"
+    entram na mesma caixa, e só o segundo invade o preço. Quem vê é o
+    navegador, na hora de desenhar — o relatório já dizia, era a campanha que
+    não lia."""
+
+    def relatorio(self, pasta, peca_id, quais):
+        """Um relatório de render como o navegador devolve."""
+        (pasta / "pecas" / f"{peca_id}.report.json").write_text(
+            json.dumps({"ready": True,
+                        "elementos": [{"overflow": "1" if i in quais else "0"}
+                                      for i in range(4)]}), encoding="utf-8")
+
+    def test_volta_o_nome_da_camada_e_nao_o_numero(self, cliente, job_pronto):
+        from api import campanha, trabalhos
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        self.relatorio(pasta, "v01--gdn-300x250", {0})
+        assert campanha.o_que_nao_coube(
+            pasta, "v01--gdn-300x250", peca_montada("gdn-300x250")) == ["produto"]
+
+    def test_sem_relatorio_nao_inventa(self, cliente, job_pronto):
+        from api import campanha, trabalhos
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        assert campanha.o_que_nao_coube(pasta, "v09--ig-feed-1x1",
+                                        peca_montada("ig-feed-1x1")) == []
+
+    def test_a_campanha_marca_so_o_formato_apertado(self, cliente, job_pronto,
+                                                    monkeypatch):
+        """Quase nunca é em todos os formatos: dizer "não coube" sem dizer onde
+        manda a pessoa abrir as seis peças para achar a que está errada."""
+        from api import tarefas, trabalhos
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+
+        def desenhar(arq, saida):
+            # só o 300x250 aperta, como na peça de verdade
+            self.relatorio(pasta, arq.stem, {0} if "gdn" in arq.stem else set())
+
+        monkeypatch.setattr("motor.replica.render_peca", desenhar)
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nDetergente concentrado neutro 500ml,3.29\n",
+                       encoding="utf-8")
+        tarefas.rodar_campanha(cliente.conta.id, job_pronto, str(tab), DEPARA, FORMATOS)
+        v = (trabalhos.ler(cliente.conta.id, job_pronto))["campanha"]["variacoes"][0]
+        assert v["apertadas"] == {"gdn-300x250": ["produto"]}
+
+    def test_a_previa_marca_igual(self, cliente, job_pronto, monkeypatch):
+        from api import tarefas, trabalhos
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        monkeypatch.setattr("motor.replica.render_peca",
+                            lambda arq, saida: self.relatorio(pasta, arq.stem, {1}))
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz,19.90\n", encoding="utf-8")
+        tarefas.prever_campanha(cliente.conta.id, job_pronto, str(tab), DEPARA, FORMATOS)
+        pv = (trabalhos.ler(cliente.conta.id, job_pronto))["campanha"]["previa"]
+        assert pv["apertadas"] == {f: ["preco"] for f in FORMATOS}
+
+    def test_peca_que_coube_nao_e_marcada(self, cliente, job_pronto, monkeypatch):
+        from api import tarefas, trabalhos
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        monkeypatch.setattr("motor.replica.render_peca",
+                            lambda arq, saida: self.relatorio(pasta, arq.stem, set()))
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz,19.90\n", encoding="utf-8")
+        tarefas.rodar_campanha(cliente.conta.id, job_pronto, str(tab), DEPARA, FORMATOS)
+        v = (trabalhos.ler(cliente.conta.id, job_pronto))["campanha"]["variacoes"][0]
+        assert v["apertadas"] == {}
+
+
+class TestOPacoteTrazACampanha:
+    """Quem rodou 228 peças baixava as 6 da arte-base e achava que a campanha
+    não tinha saído."""
+
+    def preparar(self, cliente, job, monkeypatch):
+        from api import tarefas, trabalhos
+        pasta = trabalhos.pasta_do(cliente.conta.id, job)
+        monkeypatch.setattr("motor.replica.render_peca",
+                            lambda arq, saida: saida.write_bytes(b"png"))
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz tipo 1 5kg,19.90\n"
+                       "Feijão carioca 1kg,8.49\n", encoding="utf-8")
+        tarefas.rodar_campanha(cliente.conta.id, job, str(tab), DEPARA, FORMATOS)
+        return pasta
+
+    def test_as_variacoes_entram_no_zip(self, cliente, job_pronto, monkeypatch):
+        import io as _io, zipfile
+        self.preparar(cliente, job_pronto, monkeypatch)
+        r = cliente.get(f"/jobs/{job_pronto}/zip")
+        assert r.status_code == 200
+        dentro = zipfile.ZipFile(_io.BytesIO(r.content)).namelist()
+        assert len([n for n in dentro if n.endswith(".png")]) >= 4
+
+    def test_cada_produto_na_sua_pasta(self, cliente, job_pronto, monkeypatch):
+        """`v03--ig-feed-1x1.png` solto no meio de 228 arquivos não diz de que
+        produto é. Agrupado, o pacote vai para o cliente sem reorganizar."""
+        import io as _io, zipfile
+        self.preparar(cliente, job_pronto, monkeypatch)
+        dentro = zipfile.ZipFile(_io.BytesIO(
+            cliente.get(f"/jobs/{job_pronto}/zip").content)).namelist()
+        assert "01-arroz-tipo-1-5kg/ig-feed-1x1.png" in dentro
+        assert "02-feijao-carioca-1kg/gdn-300x250.png" in dentro
+
+    def test_nome_de_produto_nao_vira_caminho(self, cliente, job_pronto, monkeypatch):
+        """O rótulo vem da planilha, que é texto de fora."""
+        from api import main
+        estado = {"campanha": {"variacoes": [
+            {"linha": 1, "rotulo": "../../etc/passwd", "pecas": ["v01--ig-feed-1x1"]}]}}
+        onde = main._pastas_da_campanha(estado)
+        for destino in onde.values():
+            assert ".." not in destino
+            assert destino.count("/") == 1

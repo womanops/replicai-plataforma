@@ -500,7 +500,7 @@ def rodar_campanha(conta: str, job: str, tabela: str, depara: list[dict],
     try:
         for n, linha in enumerate(lida.linhas, start=1):
             desta = {"linha": n, "rotulo": campanha.rotulo_da_linha(linha, depara),
-                     "pecas": [], "avisos": [], "falhas": {}}
+                     "pecas": [], "avisos": [], "falhas": {}, "apertadas": {}}
             for fid, base in bases.items():
                 peca_id = campanha.id_da_peca(fid, n)
                 nova, avisos = campanha.aplicar(base, linha, depara)
@@ -517,6 +517,12 @@ def rodar_campanha(conta: str, job: str, tabela: str, depara: list[dict],
                 try:
                     render_peca(arq, pasta / nova["saida"])
                     desta["pecas"].append(peca_id)
+                    # o texto que não coube é o defeito número um da campanha
+                    # por planilha, e ele não aparece na linha da tabela: só
+                    # na peça desenhada, e só em alguns formatos
+                    apertados = campanha.o_que_nao_coube(pasta, peca_id, nova)
+                    if apertados:
+                        desta["apertadas"][fid] = apertados
                     e = uso.registrar(conta, uso.PECA, job=job, formato=peca_id)
                     if not e.get("gravado"):
                         perdidos.append(peca_id)
@@ -574,7 +580,7 @@ def prever_campanha(conta: str, job: str, tabela: str, depara: list[dict],
 
     feita = {"status": "rodando", "linha": linha, "desde": time(),
              "rotulo": campanha.rotulo_da_linha(valores, depara),
-             "pecas": [], "avisos": [], "falhas": {}}
+             "pecas": [], "avisos": [], "falhas": {}, "apertadas": {}}
     trabalhos.gravar(conta, job, {"campanha": {**atual, "previa": feita}})
 
     for fid in formatos:
@@ -594,6 +600,9 @@ def prever_campanha(conta: str, job: str, tabela: str, depara: list[dict],
         try:
             render_peca(arq, pasta / nova["saida"])
             feita["pecas"].append(peca_id)
+            apertados = campanha.o_que_nao_coube(pasta, peca_id, nova)
+            if apertados:
+                feita["apertadas"][fid] = apertados
         except Exception as e:
             feita["falhas"][fid] = f"{type(e).__name__}: {e}"
 

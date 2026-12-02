@@ -6,6 +6,7 @@ não uma questão de gosto. A tela é um arquivo só, então a verificação é 
 o texto dela; o que dá para medir sem navegador é a ORDEM e a presença da
 regra, e é isso que está aqui.
 """
+import re
 from pathlib import Path
 
 import pytest
@@ -565,13 +566,34 @@ class TestORodapeTemUmDestaque:
     def test_baixar_fica_em_destaque(self, tela):
         assert '<button class="acao" id="btnZip"' in tela
 
-    def test_o_resto_vai_para_o_mais(self, tela):
+    def botoes_do_menu(self, tela) -> list[str]:
         menu = tela.split('id="menuMais"')[1].split("</div>")[0]
+        return re.findall(r'id="(btn[A-Za-z]+)"', menu)
+
+    def test_o_resto_vai_para_o_mais(self, tela):
+        dentro = self.botoes_do_menu(tela)
         for b in ("btnPdf", "btnAnimar", "btnFinal"):
-            assert b in menu
+            assert b in dentro
 
     def test_o_mais_some_quando_nao_ha_nada_dentro(self, tela):
-        assert "$('#mais').style.display = [pf, a, f].some(b => !b.hidden) ? '' : 'none';" in tela
+        """A regra, e não a lista.
+
+        Este teste travava a linha inteira, com os três botões escritos nela.
+        Entrou um quarto — a campanha por tabela — e ele quebrou sem que nada
+        estivesse errado. Pior: se alguém acrescentasse o botão ao menu e
+        esquecesse de contá-lo aqui, o "Mais" ficaria na tela com um menu
+        vazio dentro, e o teste antigo não veria.
+
+        Agora o que se confere é que TODO botão do menu entra na decisão de
+        mostrar o "Mais" — qualquer que seja o nome da variável dele.
+        """
+        decisao = re.search(r"\$\('#mais'\)\.style\.display = \[([^\]]*)\]"
+                            r"\.some\(b => !b\.hidden\)", tela)
+        assert decisao, "não achei a decisão de mostrar o Mais"
+        contados = [v.strip() for v in decisao.group(1).split(",") if v.strip()]
+        assert len(contados) == len(self.botoes_do_menu(tela)), (
+            f"o menu tem {len(self.botoes_do_menu(tela))} botões e a decisão "
+            f"conta {len(contados)}: {contados}")
 
     def test_o_menu_fecha_clicando_fora_e_com_esc(self, tela):
         assert "!e.target.closest('#mais')" in tela
