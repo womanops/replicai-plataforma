@@ -25,7 +25,7 @@ from api import ambiente, cobranca, contas, correio, tranca, trabalhos, uso
 from api.pipeline import MARCA_DA_MAO, cor_da_linha as _cor_da_linha
 from api.tarefas import (MODOS, MODO_PADRAO, TEXTO_NOVO, modo_possivel, previas,
                          processar, processar_video, redesenhar, refazer_fundo,
-                         refazer_peca, rodar_campanha)
+                         prever_campanha, refazer_peca, rodar_campanha)
 from api.fila import FILA_VIDEO, fila_do_ambiente
 from motor.replica import ESCALA_DO_RENDER, formato_by_id, load_formatos
 
@@ -1036,26 +1036,64 @@ def alvos_da_campanha(job: str, c: contas.Conta = Depends(quem_e)):
     arq = _peca_do(c.id, job, prontas[0])
     peca = json.loads(arq.read_text(encoding="utf-8"))
     return {"job": job, "formato": prontas[0],
+            "canvas": peca.get("canvas") or {},
+            "saida": peca.get("saida") or f"{prontas[0]}.png",
             "alvos": campanha.alvos_da_peca(peca),
             "tipos": list(campanha.TIPOS)}
 
 
-@app.post("/jobs/{job}/campanha", status_code=202)
-async def rodar_campanha_de_varejo(
-    job: str,
-    tabela: UploadFile = File(...),
-    depara: str = Form(..., description="JSON: [{coluna, alvo, tipo}]"),
-    c: contas.Conta = Depends(conta_atual),
-):
-    """Multiplica as peças deste trabalho pelas linhas de uma tabela.
+@app.post("/jobs/{job}/campanha/tabela")
+async def subir_a_tabela(job: str, tabela: UploadFile = File(...),
+                         c: contas.Conta = Depends(conta_atual)):
+    """Guarda a planilha e devolve o que ela tem dentro.
 
-    O trabalho já tem que estar montado: a campanha não é outra esteira, é a
-    mesma peça com os valores trocados. Rodar a arte uma vez e multiplicar
-    depois é o que faz quarenta produtos não custarem quarenta leituras de PSD.
+    A tela do de-para precisa das colunas e de um exemplo de valor ANTES de a
+    pessoa ligar qualquer coisa: ligar "coluna 3" às cegas é o mesmo que não
+    ligar. Guardada aqui, ela não sobe de novo na prévia nem na campanha.
+    """
+    from api import campanha
+    try:
+        estado = trabalhos.ler(c.id, job)
+    except ValueError:
+        raise HTTPException(400, "identificador inválido")
+    if estado is None:
+        raise HTTPException(404, "trabalho não existe")
+    ext = Path(tabela.filename or "").suffix.lower()
+    if ext not in {".csv", ".tsv", ".txt", ".xlsx", ".xlsm"}:
+        raise HTTPException(415, f"não leio `{ext or 'arquivo sem extensão'}`. "
+                                 f"Mande .csv ou .xlsx")
+    destino = trabalhos.pasta_do(c.id, job) / f"tabela{ext}"
+    gravar_arte(tabela.file, destino)
+    try:
+        lida = campanha.ler_tabela(destino)
+    except Exception as e:
+        raise HTTPException(422, f"não consegui ler a tabela: {e}")
+    if not lida.linhas:
+        raise HTTPException(422, "a tabela não tem nenhuma linha com conteúdo")
+    # o PALPITE de tipo por coluna: o que tem R$ ou vírgula decimal é preço, o
+    # que começa com http é imagem. Não decide nada — chega marcado na tela e
+    # quem assina confirma. Adivinhar calado foi o que já trocou preço por nome
+    palpites = {col: campanha.palpite_de_tipo(col, [l.get(col, "")
+                                                    for l in lida.linhas[:20]])
+                for col in lida.colunas}
+    trabalhos.gravar(c.id, job, {"campanha": {
+        **(estado.get("campanha") or {}),
+        "arquivo": destino.name, "colunas": lida.colunas,
+        "linhas": len(lida.linhas), "avisos": list(lida.avisos)}})
+    return {"job": job, "colunas": lida.colunas, "linhas": len(lida.linhas),
+            "exemplo": lida.linhas[0], "tipos": palpites,
+            "avisos": lida.avisos}
 
-    Tudo o que dá para conferir sem desenhar é conferido aqui — coluna que não
-    existe, camada que não existe, duas colunas no mesmo lugar. Descobrir isso
-    depois de renderizar custa o render de todas.
+
+async def _campanha_conferida(c: contas.Conta, job: str, tabela: UploadFile | None,
+                              depara: str, guardar_como: str = "tabela"):
+    """Tudo o que dá para conferir sem desenhar, para a prévia e para a campanha.
+
+    É uma função só de propósito: com a conferência duplicada, a prévia
+    passaria e a campanha recusaria depois — ou, pior, o contrário, e o erro
+    apareceria em quarenta peças.
+
+    Devolve (estado, prontas, tabela lida, ligações, arquivo gravado).
     """
     from api import campanha
     try:
@@ -1070,8 +1108,6 @@ async def rodar_campanha_de_varejo(
     if not prontas:
         raise HTTPException(409, "monte a arte-base antes: a campanha troca os "
                                  "valores das peças que já saíram")
-    if (estado.get("campanha") or {}).get("status") in ("na fila", "rodando"):
-        raise HTTPException(409, "já há uma campanha rodando neste trabalho")
 
     try:
         ligacoes = json.loads(depara)
@@ -1080,13 +1116,22 @@ async def rodar_campanha_de_varejo(
     if not isinstance(ligacoes, list):
         raise HTTPException(422, "`depara` é uma lista de {coluna, alvo, tipo}")
 
-    ext = Path(tabela.filename or "").suffix.lower()
-    if ext not in {".csv", ".tsv", ".txt", ".xlsx", ".xlsm"}:
-        raise HTTPException(415, f"não leio `{ext or 'arquivo sem extensão'}`. "
-                                 f"Mande .csv ou .xlsx")
-    pasta = trabalhos.pasta_do(c.id, job)
-    destino = pasta / f"tabela{ext}"
-    gravar_arte(tabela.file, destino)
+    if tabela is not None and tabela.filename:
+        ext = Path(tabela.filename).suffix.lower()
+        if ext not in {".csv", ".tsv", ".txt", ".xlsx", ".xlsm"}:
+            raise HTTPException(415, f"não leio `{ext or 'arquivo sem extensão'}`. "
+                                     f"Mande .csv ou .xlsx")
+        destino = trabalhos.pasta_do(c.id, job) / f"{guardar_como}{ext}"
+        gravar_arte(tabela.file, destino)
+    else:
+        # a tabela já subiu quando a tela mostrou as colunas: mandar de novo a
+        # cada prévia seria subir o mesmo arquivo cinco vezes para acertar um
+        # de-para
+        guardada = (estado.get("campanha") or {}).get("arquivo")
+        destino = trabalhos.pasta_do(c.id, job) / guardada if guardada else None
+        if not destino or not destino.exists():
+            raise HTTPException(422, "mande a tabela: não há nenhuma guardada "
+                                     "neste trabalho")
 
     try:
         lida = campanha.ler_tabela(destino)
@@ -1099,6 +1144,62 @@ async def rodar_campanha_de_varejo(
     problemas = campanha.conferir_depara(base, lida, ligacoes)
     if problemas:
         raise HTTPException(422, "; ".join(problemas))
+    return estado, prontas, lida, ligacoes, destino
+
+
+@app.post("/jobs/{job}/campanha/previa", status_code=202)
+async def prever_a_campanha(
+    job: str,
+    tabela: UploadFile | None = File(None),
+    depara: str = Form(...),
+    linha: int = Form(1, description="qual linha da tabela desenhar"),
+    c: contas.Conta = Depends(conta_atual),
+):
+    """Desenha UMA linha em todos os formatos, antes de rodar as quarenta.
+
+    Não conta na franquia, pela mesma razão que ajustar não conta: o que ela
+    paga é a peça produzida, não a tentativa de acertar o de-para. E descobrir
+    aqui que a coluna do preço apontava para o nome do produto custa um render;
+    descobrir depois custa o render de todas.
+
+    A prévia ocupa o endereço `v00`, que nenhuma linha da tabela usa — as
+    linhas começam em 1. Assim ela não atropela a campanha de verdade nem
+    sobra como peça fantasma no meio dela.
+    """
+    estado, prontas, lida, ligacoes, destino = await _campanha_conferida(
+        c, job, tabela, depara, guardar_como="tabela-previa")
+    if not 1 <= linha <= len(lida.linhas):
+        raise HTTPException(422, f"a tabela tem {len(lida.linhas)} linha(s): "
+                                 f"não existe a linha {linha}")
+    trabalhos.gravar(c.id, job, {"campanha": {**(estado.get("campanha") or {}),
+        "previa": {"status": "na fila", "linha": linha}}})
+    trabalhos.gravar(c.id, job, {"id_na_fila": FILA.enfileirar(
+        prever_campanha, c.id, job, str(destino), ligacoes, prontas, linha)})
+    return {"job": job, "linha": linha, "formatos": prontas,
+            "previa": "na fila"}
+
+
+@app.post("/jobs/{job}/campanha", status_code=202)
+async def rodar_campanha_de_varejo(
+    job: str,
+    tabela: UploadFile | None = File(None),
+    depara: str = Form(..., description="JSON: [{coluna, alvo, tipo}]"),
+    c: contas.Conta = Depends(conta_atual),
+):
+    """Multiplica as peças deste trabalho pelas linhas de uma tabela.
+
+    O trabalho já tem que estar montado: a campanha não é outra esteira, é a
+    mesma peça com os valores trocados. Rodar a arte uma vez e multiplicar
+    depois é o que faz quarenta produtos não custarem quarenta leituras de PSD.
+
+    Tudo o que dá para conferir sem desenhar é conferido aqui — coluna que não
+    existe, camada que não existe, duas colunas no mesmo lugar. Descobrir isso
+    depois de renderizar custa o render de todas.
+    """
+    estado, prontas, lida, ligacoes, destino = await _campanha_conferida(
+        c, job, tabela, depara)
+    if (estado.get("campanha") or {}).get("status") in ("na fila", "rodando"):
+        raise HTTPException(409, "já há uma campanha rodando neste trabalho")
 
     quantas = len(lida.linhas) * len(prontas)
     pode, porque = uso.cabe(c.id, cobranca.plano_valendo(c), pecas=quantas,

@@ -408,3 +408,33 @@ def rotulo_da_linha(linha: dict, depara: list[dict]) -> str:
         if str(v).strip():
             return str(v).strip()[:60]
     return ""
+
+
+# --- o palpite de tipo -------------------------------------------------------
+
+def palpite_de_tipo(coluna: str, amostra: list[str]) -> str:
+    """O tipo que esta coluna PARECE ter, pelo nome e pelo conteúdo.
+
+    Palpite e não decisão: chega marcado na tela e quem assina confirma. A
+    régua mede, não decide — e trocar o preço pelo nome do produto em quarenta
+    peças por causa de um palpite calado é exatamente o que não pode acontecer.
+    """
+    nome = (coluna or "").strip().lower()
+    valores = [str(v).strip() for v in amostra if str(v).strip()]
+
+    if any(re.match(r"https?://", v) for v in valores):
+        return IMAGEM
+    if any(p in nome for p in ("foto", "imagem", "asset", "arte", "link", "url")):
+        return IMAGEM
+    if any(v.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) for v in valores):
+        return IMAGEM
+
+    if any(p in nome for p in ("preç", "prec", "valor", "r$", "de ", "por")):
+        if valores and sum(1 for v in valores if em_numero(v) is not None) >= len(valores) / 2:
+            return PRECO
+    # sem pista no nome, o conteúdo decide: a maioria com cara de dinheiro
+    com_dinheiro = sum(1 for v in valores
+                       if re.search(r"(R\$|\d[.,]\d{2}\b)", v) and em_numero(v) is not None)
+    if valores and com_dinheiro >= len(valores) / 2:
+        return PRECO
+    return TEXTO

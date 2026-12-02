@@ -543,3 +543,60 @@ def rodar_campanha(conta: str, job: str, tabela: str, depara: list[dict],
             f"{', '.join(perdidos[:5])}")
     trabalhos.gravar(conta, job, {"campanha": {
         **estado, "status": acabou, "feito": feito, "variacoes": variacoes}})
+
+
+def prever_campanha(conta: str, job: str, tabela: str, depara: list[dict],
+                    formatos: list[str], linha: int = 1) -> None:
+    """Desenha UMA linha da tabela em todos os formatos.
+
+    Mora no endereço `v00`, que nenhuma linha usa — elas começam em 1. Assim a
+    prévia não atropela a campanha de verdade e não sobra como peça fantasma
+    no meio dela quando a campanha roda depois.
+
+    Não conta na franquia: o que se paga é a peça produzida, não a tentativa
+    de acertar o de-para.
+    """
+    import json
+    from time import time
+
+    from api import campanha
+    from motor.replica import render_peca
+
+    pasta = trabalhos.pasta_do(conta, job)
+    lida = campanha.ler_tabela(Path(tabela))
+    atual = (trabalhos.ler(conta, job) or {}).get("campanha") or {}
+    if not 1 <= linha <= len(lida.linhas):
+        trabalhos.gravar(conta, job, {"campanha": {**atual, "previa": {
+            "status": "erro", "linha": linha,
+            "erro": f"a tabela tem {len(lida.linhas)} linha(s)"}}})
+        return
+    valores = lida.linhas[linha - 1]
+
+    feita = {"status": "rodando", "linha": linha, "desde": time(),
+             "rotulo": campanha.rotulo_da_linha(valores, depara),
+             "pecas": [], "avisos": [], "falhas": {}}
+    trabalhos.gravar(conta, job, {"campanha": {**atual, "previa": feita}})
+
+    for fid in formatos:
+        arq_base = pasta / "pecas" / f"{fid}.json"
+        if not arq_base.exists():
+            feita["falhas"][fid] = "esta peça ainda não foi montada"
+            continue
+        base = json.loads(arq_base.read_text(encoding="utf-8"))
+        peca_id = campanha.id_da_peca(fid, 0)
+        nova, avisos = campanha.aplicar(base, valores, depara)
+        for a in avisos:
+            if a not in feita["avisos"]:
+                feita["avisos"].append(a)
+        nova["saida"] = f"{peca_id}.png"
+        arq = pasta / "pecas" / f"{peca_id}.json"
+        arq.write_text(json.dumps(nova, ensure_ascii=False, indent=1), encoding="utf-8")
+        try:
+            render_peca(arq, pasta / nova["saida"])
+            feita["pecas"].append(peca_id)
+        except Exception as e:
+            feita["falhas"][fid] = f"{type(e).__name__}: {e}"
+
+    feita["status"] = "pronto" if feita["pecas"] else "erro"
+    atual = (trabalhos.ler(conta, job) or {}).get("campanha") or {}
+    trabalhos.gravar(conta, job, {"campanha": {**atual, "previa": feita}})

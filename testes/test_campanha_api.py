@@ -326,3 +326,149 @@ class TestRodarACampanha:
         estado = (trabalhos.ler(cliente.conta.id, job_pronto) or {})["campanha"]
         assert estado["status"] == "erro"
         assert "antes" in estado["erro"]
+
+
+class TestAPreviaDeUmaLinha:
+    """Uma linha nos seis formatos antes de rodar as quarenta. É o que separa
+    descobrir o de-para trocado por um render de descobrir por quarenta."""
+
+    def enviar(self, cliente, job, linha=1, depara=None, texto=None):
+        return cliente.post(
+            f"/jobs/{job}/campanha/previa",
+            files={"tabela": tabela(texto) if texto else tabela()},
+            data={"depara": json.dumps(depara or DEPARA), "linha": linha})
+
+    def test_entra_na_fila_com_os_formatos_prontos(self, cliente, job_pronto):
+        r = self.enviar(cliente, job_pronto)
+        assert r.status_code == 202, r.text
+        assert sorted(r.json()["formatos"]) == sorted(FORMATOS)
+        assert cliente.fila.pedidos[-1][0] == "prever_campanha"
+
+    def test_a_previa_nao_conta_na_franquia(self, cliente, job_pronto, monkeypatch):
+        """Pela mesma razão que ajustar não conta: o que ela paga é a peça
+        produzida, não a tentativa de acertar o de-para."""
+        from api import main
+        chamadas = []
+        monkeypatch.setattr(main.uso, "cabe",
+                            lambda *a, **k: chamadas.append(k) or (True, ""))
+        self.enviar(cliente, job_pronto)
+        assert chamadas == []
+
+    def test_linha_que_nao_existe_na_tabela(self, cliente, job_pronto):
+        r = self.enviar(cliente, job_pronto, linha=9)
+        assert r.status_code == 422
+        assert "linha 9" in r.json()["detail"]
+
+    def test_confere_o_de_para_igual_a_campanha(self, cliente, job_pronto):
+        """A conferência é uma função só: com ela duplicada, a prévia passaria
+        e a campanha recusaria depois — ou o contrário, e aí o erro só
+        apareceria em quarenta peças."""
+        r = self.enviar(cliente, job_pronto,
+                        depara=[{"coluna": "produto", "alvo": "de-por"}])
+        assert r.status_code == 422
+        assert "de-por" in r.json()["detail"]
+
+    def test_a_previa_nao_atropela_a_campanha(self, cliente, job_pronto, monkeypatch):
+        """`v00` é um endereço que nenhuma linha da tabela usa: elas começam
+        em 1. Sem isso a prévia viraria a primeira variação, ou sobraria como
+        peça fantasma no meio da campanha."""
+        from api import tarefas, trabalhos
+        desenhadas = []
+        monkeypatch.setattr("motor.replica.render_peca",
+                            lambda arq, saida: desenhadas.append(saida.name))
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz 5kg,19.90\nFeijão 1kg,8.49\n",
+                       encoding="utf-8")
+        tarefas.prever_campanha(cliente.conta.id, job_pronto, str(tab), DEPARA,
+                                FORMATOS, linha=2)
+        assert sorted(desenhadas) == ["v00--gdn-300x250.png", "v00--ig-feed-1x1.png"]
+        previa = (trabalhos.ler(cliente.conta.id, job_pronto)
+                  or {})["campanha"]["previa"]
+        assert previa["status"] == "pronto"
+        assert previa["rotulo"] == "Feijão 1kg"
+        # a peça da prévia tem os valores da linha 2
+        peca = json.loads((pasta / "pecas" / "v00--ig-feed-1x1.json")
+                          .read_text(encoding="utf-8"))
+        assert peca["elementos"][1]["texto"] == "R$ 8,49"
+
+    def test_a_previa_nao_entra_na_fatura(self, cliente, job_pronto, monkeypatch):
+        from api import tarefas, trabalhos, uso
+        monkeypatch.setattr("motor.replica.render_peca", lambda arq, saida: None)
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz,9\n", encoding="utf-8")
+        tarefas.prever_campanha(cliente.conta.id, job_pronto, str(tab), DEPARA,
+                                FORMATOS)
+        assert [e for e in uso.eventos(cliente.conta.id)
+                if e.get("tipo") == uso.PECA] == []
+
+    def test_a_previa_guardada_nao_apaga_o_resto_da_campanha(self, cliente,
+                                                             job_pronto, monkeypatch):
+        """A prévia costuma vir DEPOIS de a pessoa já ter ligado as colunas:
+        gravar por cima apagaria o de-para que ela acabou de montar."""
+        from api import tarefas, trabalhos
+        monkeypatch.setattr("motor.replica.render_peca", lambda arq, saida: None)
+        trabalhos.gravar(cliente.conta.id, job_pronto,
+                         {"campanha": {"depara": DEPARA, "colunas": ["produto"]}})
+        pasta = trabalhos.pasta_do(cliente.conta.id, job_pronto)
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz,9\n", encoding="utf-8")
+        tarefas.prever_campanha(cliente.conta.id, job_pronto, str(tab), DEPARA,
+                                FORMATOS)
+        estado = (trabalhos.ler(cliente.conta.id, job_pronto) or {})["campanha"]
+        assert estado["depara"] == DEPARA
+        assert estado["previa"]["status"] == "pronto"
+
+
+class TestSubirATabelaAntesDeLigar:
+    """A tela do de-para precisa das colunas e de um exemplo antes de a pessoa
+    ligar qualquer coisa: ligar "coluna 3" às cegas é o mesmo que não ligar."""
+
+    def test_devolve_colunas_exemplo_e_palpite(self, cliente, job_pronto):
+        r = cliente.post(f"/jobs/{job_pronto}/campanha/tabela",
+                         files={"tabela": tabela(
+                             "produto,preco,foto\nArroz 5kg,19.90,http://x/a.png\n")})
+        assert r.status_code == 200, r.text
+        d = r.json()
+        assert d["colunas"] == ["produto", "preco", "foto"]
+        assert d["linhas"] == 1
+        assert d["exemplo"]["produto"] == "Arroz 5kg"
+        assert d["tipos"] == {"produto": "texto", "preco": "preco", "foto": "imagem"}
+
+    def test_o_palpite_nao_decide_sozinho(self, cliente, job_pronto):
+        """Coluna de nome neutro com dinheiro dentro é preço; coluna de nome
+        de preço sem número nenhum NÃO é — e nos dois casos quem confirma é
+        quem assina, na tela."""
+        from api.campanha import palpite_de_tipo
+        assert palpite_de_tipo("coluna c", ["R$ 19,90", "8,49"]) == "preco"
+        assert palpite_de_tipo("preço", ["sob consulta", "a combinar"]) == "texto"
+        assert palpite_de_tipo("imagem do produto", ["a.png"]) == "imagem"
+        assert palpite_de_tipo("descrição", ["Arroz tipo 1"]) == "texto"
+
+    def test_a_tabela_guardada_serve_a_previa_sem_subir_de_novo(self, cliente,
+                                                                job_pronto):
+        """Subir o mesmo arquivo cinco vezes para acertar um de-para é o tipo
+        de atrito que faz a pessoa desistir da ferramenta."""
+        cliente.post(f"/jobs/{job_pronto}/campanha/tabela",
+                     files={"tabela": tabela()})
+        r = cliente.post(f"/jobs/{job_pronto}/campanha/previa",
+                         data={"depara": json.dumps(DEPARA), "linha": 2})
+        assert r.status_code == 202, r.text
+
+    def test_sem_tabela_nenhuma_a_campanha_diz_isso(self, cliente, job_pronto):
+        r = cliente.post(f"/jobs/{job_pronto}/campanha",
+                         data={"depara": json.dumps(DEPARA)})
+        assert r.status_code == 422
+        assert "tabela" in r.json()["detail"]
+
+
+class TestOQueATelaDeClicarRecebe:
+    def test_vem_o_tamanho_da_peca_para_pousar_as_areas(self, cliente, job_pronto):
+        """Sem o canvas não dá para pôr as áreas clicáveis em cima da imagem:
+        a caixa do elemento está em pixels da peça, e a imagem na tela está
+        em outro tamanho."""
+        d = cliente.get(f"/jobs/{job_pronto}/campanha/alvos").json()
+        assert d["canvas"] == {"w": 300, "h": 250}
+        assert d["saida"].endswith(".png")
+        assert d["alvos"][0]["box"]["w"] == 200
