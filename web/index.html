@@ -348,6 +348,51 @@ header .campanhas:hover{color:var(--fg)}
   border-left:2px solid var(--err);padding-left:11px}
 
 /* ---------- animar ---------- */
+/* O PAINEL DA CAMPANHA. Com 38 produtos em 6 formatos são 228 peças, e uma
+   grade plana disso não se confere: ninguém abre 228 cartões. Um produto por
+   linha, com a tira de formatos dentro, e um filtro que deixa na tela só o que
+   precisa de olho — que é a pergunta de verdade de quem recebe a campanha. */
+#varejo{margin-top:26px}
+#varejo .cab{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px}
+#varejo .cab h2{margin:0;font:500 11px var(--mono);letter-spacing:.14em;
+  text-transform:uppercase;color:var(--mut)}
+#varejo .cab .quantos{color:var(--mut);font-size:12px}
+#varejo .cab .filtro{margin-left:auto;display:flex;align-items:center;gap:7px;
+  font-size:12.5px;color:var(--mut);cursor:pointer}
+#varejo .cab .filtro input{accent-color:var(--sinal)}
+#varejo .cab .acaoVid{background:transparent;border:1px solid var(--linha);
+  color:var(--texto);border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+#varejo .cab .acaoVid:disabled{opacity:.4;cursor:default}
+#varejo .prod{border:1px solid var(--linha);border-radius:12px;padding:12px 14px;
+  margin-bottom:10px;background:var(--painel)}
+#varejo .prod.olho{border-color:rgba(182,255,60,.45)}
+#varejo .prod .topo{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+#varejo .prod .topo b{font-weight:500;font-size:13.5px}
+#varejo .prod .topo em{font-style:normal;color:var(--mut);font:500 10.5px var(--mono);
+  letter-spacing:.08em}
+#varejo .prod .topo .selo{margin-left:auto;background:var(--sinal);color:#0E0A0C;
+  border-radius:20px;padding:2px 9px;font:500 10px var(--mono);letter-spacing:.06em}
+#varejo .prod .topo .ruim{background:var(--err);color:#fff}
+#varejo .prod .topo label{display:flex;align-items:center;gap:6px;color:var(--mut);
+  font-size:12px;cursor:pointer}
+#varejo .prod .topo label input{accent-color:var(--sinal)}
+#varejo .tira{display:flex;gap:8px;flex-wrap:wrap}
+#varejo .tira figure{margin:0;width:104px}
+#varejo .tira img{width:100%;border-radius:7px;border:1px solid var(--linha);
+  display:block;background:#000;cursor:pointer}
+#varejo .tira img.apertada{border-color:var(--sinal);border-width:2px}
+#varejo .tira figcaption{display:flex;align-items:center;gap:5px;margin-top:4px;
+  font:500 9.5px var(--mono);color:var(--mut);letter-spacing:.06em;text-transform:uppercase}
+#varejo .tira .lapis{margin-left:auto;background:transparent;border:0;cursor:pointer;
+  color:var(--mut);font-size:12px;padding:0 2px}
+#varejo .tira .lapis:hover{color:var(--sinal)}
+#varejo .tira .vazia{width:104px;height:70px;border:1px dashed var(--err);
+  border-radius:7px;display:grid;place-items:center;color:var(--err);font-size:10px;
+  text-align:center;padding:4px}
+#varejo .recado{margin-top:9px;border-left:2px solid var(--sinal);padding-left:9px;
+  color:var(--mut);font-size:12px;line-height:1.5}
+#varejo .recado b{color:var(--texto);font-weight:500}
+#varejo .nenhum{color:var(--mut);font-size:13px;padding:18px 0}
 /* CAMPANHA POR TABELA. Quatro passos numa folha só, cada um destravando o
    seguinte: subir a planilha antes de ligar as colunas não é preferência de
    ordem, é a única ordem em que a tela tem o que mostrar. */
@@ -1121,6 +1166,10 @@ header .saldo.apertado .fio i{background:var(--err)}
     </div>
     <div class="canais" id="canais" aria-label="escolher por canal"></div>
     <div id="formatos"></div>
+    <!-- o painel da campanha de varejo: um produto por linha, e não 228
+         cartões soltos. Ele toma o lugar da grade de formatos quando existe,
+         porque depois de rodar a campanha é ELA o trabalho -->
+    <div id="varejo" hidden></div>
   </section>
 </main>
 
@@ -2016,6 +2065,17 @@ async function acompanhar(){
       : andando && p && p.etapa ? `${p.etapa}${p.formato ? ' · ' + p.formato : ''} · ${p.feito} de ${p.total}`
       : andando ? `${feitas} de ${total}`
       : erradas ? `${feitas} entregue${feitas>1?'s':''}, ${erradas} não saiu. Passe o mouse para ver por quê.`
+      // com campanha rodada, o rodapé fala DELA: dizer "3 peças entregues"
+      // depois de produzir 228 é contar a parte errada do trabalho
+      : (cp.variacoes || []).length ? (() => {
+          const vs = cp.variacoes, n = vs.reduce((k, v) => k + (v.pecas||[]).length, 0);
+          const olho = vs.filter(precisaDeOlho).length;
+          return `${vs.length} produto${vs.length>1?'s':''}, ${n} peça${n>1?'s':''} `
+            + `entregue${n>1?'s':''}. `
+            + (olho ? `${olho} ${olho>1?'precisam':'precisa'} do seu olho — `
+                      + `${olho>1?'estão marcados':'está marcado'} no painel.`
+                    : 'Todas saíram limpas.');
+        })()
       // os dois caminhos daqui em diante, ditos: baixar agora ou ajustar antes
       : `${feitas} peça${feitas>1?'s':''} entregue${feitas>1?'s':''}. `
         + (d.arquivado ? 'A arte foi apagada por idade: dá para baixar, não para refazer.'
@@ -2038,6 +2098,11 @@ async function acompanhar(){
       if (corrido) $('#detalhe').textContent += ' · há ' + corrido;
     }
     espelhar(andandoAlgo, f);
+
+    // o painel da campanha acompanha o pulso: as peças vão aparecendo à
+    // medida que saem, em vez de todas de uma vez no fim
+    ultimoEstado = d;
+    pintarVarejo(d);
 
     const parado = ['pronto','parcial','erro'].includes(d.status)
                 && !['rodando','na fila'].includes(v.status || '')
@@ -2725,6 +2790,125 @@ async function abrirAnimar(){
   }
   $('#animar').classList.remove('hidden');
 }
+function rotuloDaPeca(pid){
+  const m = String(pid).match(/^v(\d+)--(.+)$/);
+  if (!m) return pid;
+  const v = ((ultimoEstado.campanha || {}).variacoes || [])
+    .find(x => Number(x.linha) === Number(m[1]));
+  return v && v.rotulo ? `${v.rotulo} · ${m[2]}` : pid;
+}
+
+// ---- O PAINEL DA CAMPANHA ---------------------------------------------------
+// Depois de rodar, a campanha É o trabalho: o painel toma o lugar da grade de
+// formatos. Um produto por linha, porque 228 cartões soltos ninguém confere.
+let ultimoEstado = {};              // o último /jobs/{job}, para quem precisa do rótulo
+let soOlho = false;                 // o filtro "só os que precisam de olho"
+const paraAnimarVarejo = new Set();
+
+function precisaDeOlho(v){
+  return !!(Object.keys(v.apertadas || {}).length
+            || Object.keys(v.falhas || {}).length
+            || (v.avisos || []).length);
+}
+
+function pintarVarejo(d){
+  const cp = d.campanha || {};
+  const vs = cp.variacoes || [];
+  const cx = $('#varejo');
+  if (!vs.length){ cx.hidden = true; $('#formatos').hidden = false; return; }
+  cx.hidden = false;
+  // a grade de formatos sai de cena: ela mostra as 6 da arte-base, e depois da
+  // campanha a pergunta não é mais essa
+  $('#formatos').hidden = true;
+
+  const mostrar = soOlho ? vs.filter(precisaDeOlho) : vs;
+  const comOlho = vs.filter(precisaDeOlho).length;
+  const pecas = vs.reduce((n, v) => n + (v.pecas || []).length, 0);
+  const t = Date.now();
+
+  const cabeca = `<div class="cab">
+      <h2>Produtos da campanha</h2>
+      <span class="quantos">${vs.length} produto${vs.length>1?'s':''} ·
+        ${pecas} peça${pecas>1?'s':''}${comOlho ? ` · <b>${comOlho}</b> para olhar` : ''}</span>
+      <label class="filtro"><input type="checkbox" id="varejoFiltro"
+        ${soOlho ? 'checked' : ''}${comOlho ? '' : ' disabled'}>
+        só os que precisam de olho</label>
+      <button type="button" class="acaoVid" id="varejoAnimar" disabled>Animar os marcados</button>
+    </div>`;
+
+  const linhas = mostrar.map(v => {
+    const olho = precisaDeOlho(v);
+    const apert = v.apertadas || {}, falhas = v.falhas || {};
+    const tira = (v.pecas || []).map(pid => {
+      const fid = pid.split('--')[1] || pid;
+      const mal = (apert[fid] || []).length;
+      return `<figure><img src="/jobs/${job}/arquivos/${esc(pid)}.png?t=${t}"
+          class="${mal ? 'apertada' : ''}" data-peca="${esc(pid)}" alt="${esc(fid)}">
+        <figcaption>${esc(fid)}
+          <button type="button" class="lapis" data-editar="${esc(pid)}"
+            title="Ajustar esta peça">✎</button></figcaption></figure>`;
+    }).join('')
+    + Object.keys(falhas).map(fid =>
+        `<div class="vazia" title="${esc(falhas[fid])}">não saiu<br>${esc(fid)}</div>`).join('');
+
+    const recados = [];
+    if (Object.keys(apert).length)
+      recados.push(`<b>Não coube na caixa:</b> `
+        + Object.entries(apert).map(([f, q]) => `${esc(q.join(', '))} em ${esc(f)}`).join(' · '));
+    for (const a of (v.avisos || [])) recados.push(esc(a));
+
+    return `<div class="prod${olho ? ' olho' : ''}">
+      <div class="topo">
+        <label><input type="checkbox" data-animar="${v.linha}"
+          ${paraAnimarVarejo.has(v.linha) ? 'checked' : ''}></label>
+        <em>${String(v.linha).padStart(2,'0')}</em><b>${esc(v.rotulo || '')}</b>
+        ${Object.keys(falhas).length
+          ? `<span class="selo ruim">${Object.keys(falhas).length} não saiu</span>`
+          : olho ? `<span class="selo">olhar</span>` : ''}
+      </div>
+      <div class="tira">${tira}</div>
+      ${recados.length ? `<div class="recado">${recados.join('<br>')}</div>` : ''}
+    </div>`;
+  }).join('');
+
+  cx.innerHTML = cabeca + (mostrar.length ? linhas
+    : `<p class="nenhum">Nenhum produto precisa de olho: as ${pecas} peças saíram limpas.</p>`);
+
+  $('#varejoFiltro').onchange = e => { soOlho = e.target.checked; pintarVarejo(d); };
+  cx.querySelectorAll('[data-animar]').forEach(c => c.onchange = e => {
+    const n = Number(e.target.dataset.animar);
+    e.target.checked ? paraAnimarVarejo.add(n) : paraAnimarVarejo.delete(n);
+    $('#varejoAnimar').disabled = !paraAnimarVarejo.size;
+  });
+  cx.querySelectorAll('img[data-peca]').forEach(im =>
+    im.onclick = () => ampliar(im.src, im.dataset.peca, false));
+  cx.querySelectorAll('[data-editar]').forEach(b =>
+    b.onclick = () => abrirEditor(b.dataset.editar));
+  $('#varejoAnimar').disabled = !paraAnimarVarejo.size;
+  $('#varejoAnimar').onclick = () => animarVarejo(vs);
+}
+
+// ANIMAR UM PEDAÇO DA CAMPANHA. Animar tudo por omissão numa campanha de 228
+// peças são 228 vídeos, e vídeo sai do saldo: aqui vai só o que ela marcou.
+async function animarVarejo(vs){
+  const ids = vs.filter(v => paraAnimarVarejo.has(v.linha))
+                .flatMap(v => v.pecas || []);
+  if (!ids.length) return;
+  const p = await (await fetch('/presets')).json();
+  if (!p.disponivel){ aviso('A animação não está instalada neste servidor.'); return; }
+  const fd = new FormData();
+  fd.set('preset', p.padrao); fd.set('formatos', ids.join(','));
+  $('#conta').textContent = 'Animando';
+  $('#detalhe').textContent = `0 de ${ids.length} vídeos…`;
+  espelhar(true, null);
+  try {
+    const r = await fetch(`/jobs/${job}/animar`, { method:'POST', body: fd });
+    if (!r.ok){ aviso((await r.json()).detail || 'Não deu para animar.'); return; }
+  } catch(e){ aviso('Não consegui falar com o servidor.'); return; }
+  paraAnimarVarejo.clear();
+  acompanhar();
+}
+
 // ---- CAMPANHA POR TABELA ---------------------------------------------------
 // Quatro passos, e cada um só destrava com o anterior resolvido. Não é rigor
 // de formulário: sem a planilha não há coluna para ligar, sem ligação não há o
@@ -3277,7 +3461,10 @@ async function abrirEditor(fid){
          // a pilha do desfazer. Mexer na peça é tentativa e erro: sem um
          // passo atrás, errar o arrasto obrigava a desfazer TUDO e recomeçar
          passos: [], ultimo: null };
-  $('#edNome').textContent = `Ajustar · ${fid}`;
+  // numa variação de campanha o endereço é `v03--gdn-300x250`, que diz tudo
+  // para a máquina e nada para quem está olhando a peça: no alto vai o nome do
+  // PRODUTO, que é como ela sabe qual das 38 está na mesa
+  $('#edNome').textContent = `Ajustar · ${rotuloDaPeca(fid)}`;
   reabrirPeca = false;
   $('#edSalva').textContent = 'Atualizar a peça';
   if (pc.mao && pc.mao.nome) aviso(`Ajustada por ${pc.mao.nome}.`, true);

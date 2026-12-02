@@ -929,10 +929,13 @@ def animar(job: str, formatos: str = Form(""), preset: str = Form("editorial"),
         raise HTTPException(503, "o projeto de vídeo não está instalado nesta máquina: "
                                  "rode `npm install` em video/")
 
-    prontas = list(estado.get("prontas") or [])
+    prontas = pecas_entregues(estado)
     if not prontas:
         raise HTTPException(409, "este trabalho ainda não tem peça pronta para animar")
-    pedidos = [f.strip() for f in formatos.split(",") if f.strip()] or prontas
+    # sem lista explícita anima a ARTE-BASE, não a campanha inteira: numa
+    # campanha de 228 peças, "animar tudo" por omissão são 228 vídeos
+    pedidos = ([f.strip() for f in formatos.split(",") if f.strip()]
+               or list(estado.get("prontas") or []))
     fora = [f for f in pedidos if f not in prontas]
     if fora:
         raise HTTPException(422, f"sem peça pronta para: {', '.join(fora)}")
@@ -967,7 +970,7 @@ def refazer_o_fundo(job: str, formato: str, c: contas.Conta = Depends(conta_atua
         raise HTTPException(400, "identificador inválido")
     if estado is None:
         raise HTTPException(404, "trabalho não existe")
-    if formato not in (estado.get("prontas") or []):
+    if formato not in pecas_entregues(estado):
         raise HTTPException(409, f"não há peça pronta em `{formato}`")
     if estado.get("arquivado"):
         raise HTTPException(409, "o material bruto deste trabalho já foi apagado por "
@@ -1600,6 +1603,21 @@ def para_entregar(estado: dict, itens: list[dict]) -> list[dict]:
         if nome in quero or (nome.startswith("video/") and nome.endswith((".mp4", ".webm"))):
             fica.append(it)
     return fica or itens          # nada reconhecido: melhor tudo do que nada
+
+
+def pecas_entregues(estado: dict) -> list[str]:
+    """Toda peça que este trabalho entregou: a arte-base e a campanha.
+
+    `prontas` continua querendo dizer "a arte saiu nestes formatos", que é o
+    que a tela dos formatos mostra. Mas animar, refazer o fundo e abrir no
+    editor valem para qualquer peça entregue — e a variação de campanha é uma
+    peça entregue. Sem isto, animar a peça do Arroz era recusado por um
+    endereço que o servidor acabara de produzir.
+    """
+    tudo = list(estado.get("prontas") or [])
+    for v in ((estado.get("campanha") or {}).get("variacoes") or []):
+        tudo += [pid for pid in (v.get("pecas") or []) if pid not in tudo]
+    return tudo
 
 
 def _pastas_da_campanha(estado: dict) -> dict[str, str]:

@@ -585,3 +585,60 @@ class TestOPacoteTrazACampanha:
         for destino in onde.values():
             assert ".." not in destino
             assert destino.count("/") == 1
+
+
+class TestAnimarUmaVariacao:
+    """`prontas` quer dizer "a arte saiu nestes formatos", e é isso que a grade
+    de formatos mostra. Mas animar, refazer o fundo e abrir no editor valem
+    para qualquer peça ENTREGUE — e a variação é uma peça entregue."""
+
+    def com_campanha(self, cliente, job, monkeypatch):
+        from api import tarefas, trabalhos
+        monkeypatch.setattr("motor.replica.render_peca",
+                            lambda arq, saida: saida.write_bytes(b"png"))
+        pasta = trabalhos.pasta_do(cliente.conta.id, job)
+        tab = pasta / "tabela.csv"
+        tab.write_text("produto,preco\nArroz tipo 1 5kg,19.90\n", encoding="utf-8")
+        tarefas.rodar_campanha(cliente.conta.id, job, str(tab), DEPARA, FORMATOS)
+
+    def test_a_variacao_entra_nas_pecas_entregues(self, cliente, job_pronto,
+                                                  monkeypatch):
+        from api import main, trabalhos
+        self.com_campanha(cliente, job_pronto, monkeypatch)
+        entregues = main.pecas_entregues(trabalhos.ler(cliente.conta.id, job_pronto))
+        assert "v01--ig-feed-1x1" in entregues
+        assert "ig-feed-1x1" in entregues          # a arte-base continua lá
+
+    def test_animar_uma_variacao_nao_e_recusado(self, cliente, job_pronto,
+                                                monkeypatch):
+        """Antes o servidor recusava um endereço que ele mesmo acabara de
+        produzir."""
+        from api import animacao
+        monkeypatch.setattr(animacao, "instalado", lambda: True)
+        self.com_campanha(cliente, job_pronto, monkeypatch)
+        r = cliente.post(f"/jobs/{job_pronto}/animar",
+                         data={"formatos": "v01--ig-feed-1x1", "preset": "editorial",
+                               "segundos": 5})
+        assert r.status_code == 202, r.text
+
+    def test_sem_lista_anima_so_a_arte_base(self, cliente, job_pronto, monkeypatch):
+        """Numa campanha de 228 peças, "animar tudo" por omissão são 228
+        vídeos — e vídeo sai do saldo."""
+        from api import animacao
+        monkeypatch.setattr(animacao, "instalado", lambda: True)
+        self.com_campanha(cliente, job_pronto, monkeypatch)
+        cliente.post(f"/jobs/{job_pronto}/animar",
+                     data={"preset": "editorial", "segundos": 5})
+        from api import trabalhos
+        pedidos = (trabalhos.ler(cliente.conta.id, job_pronto))["video"]["formatos"]
+        assert sorted(pedidos) == sorted(FORMATOS)
+
+    def test_endereco_inventado_continua_recusado(self, cliente, job_pronto,
+                                                  monkeypatch):
+        from api import animacao
+        monkeypatch.setattr(animacao, "instalado", lambda: True)
+        self.com_campanha(cliente, job_pronto, monkeypatch)
+        r = cliente.post(f"/jobs/{job_pronto}/animar",
+                         data={"formatos": "v99--ig-feed-1x1", "preset": "editorial",
+                               "segundos": 5})
+        assert r.status_code == 422

@@ -1679,3 +1679,55 @@ class TestOCorpoDaLetraAcompanhaACaixa:
         from api.main import AJUSTAVEL
         assert {"min", "max", "tamanho"} <= AJUSTAVEL
 
+
+
+class TestOPainelDaCampanha:
+    """Com 38 produtos em 6 formatos são 228 peças, e uma grade plana disso
+    ninguém confere. O painel é um produto por linha, e a pergunta de quem
+    recebe a campanha é uma só: quais precisam do meu olho."""
+
+    def test_o_painel_toma_o_lugar_da_grade(self, tela):
+        """Depois de rodar, a campanha É o trabalho: a grade mostra os 6
+        formatos da arte-base, e a pergunta não é mais essa."""
+        assert "$('#formatos').hidden = true;" in tela
+        assert '<div id="varejo" hidden></div>' in tela
+
+    def test_o_filtro_de_quem_precisa_de_olho(self, tela):
+        assert "só os que precisam de olho" in tela
+        assert "function precisaDeOlho(v)" in tela
+
+    def test_o_que_conta_como_precisar_de_olho(self, tela):
+        """Texto que não coube, peça que não saiu e aviso da linha — os três,
+        porque os três mudam o que ela faz em seguida."""
+        corrido = " ".join(tela.split())
+        assert "Object.keys(v.apertadas || {}).length" in corrido
+        assert "Object.keys(v.falhas || {}).length" in corrido
+        assert "(v.avisos || []).length" in corrido
+
+    def test_a_peca_apertada_e_marcada_na_miniatura(self, tela):
+        """Dizer "não coube" sem mostrar em qual manda abrir as seis."""
+        assert "class=\"${mal ? 'apertada' : ''}\"" in " ".join(tela.split())
+
+    def test_da_para_ajustar_uma_variacao_dali(self, tela):
+        assert "data-editar=" in tela
+        assert "abrirEditor(b.dataset.editar)" in tela
+
+    def test_o_editor_mostra_o_nome_do_produto(self, tela):
+        """`v03--gdn-300x250` diz tudo para a máquina e nada para quem está
+        olhando a peça."""
+        assert "function rotuloDaPeca(pid)" in tela
+        assert "Ajustar · ${rotuloDaPeca(fid)}" in tela
+
+    def test_animar_e_do_que_ela_marcou(self, tela):
+        """Animar tudo por omissão numa campanha de 228 peças são 228 vídeos,
+        e vídeo sai do saldo."""
+        assert "function animarVarejo(vs)" in tela
+        assert "paraAnimarVarejo.has(v.linha)" in tela
+
+    def test_o_rodape_fala_da_campanha_e_nao_da_arte(self, tela):
+        """Dizer "3 peças entregues" depois de produzir 228 é contar a parte
+        errada do trabalho."""
+        corrido = " ".join(tela.split())
+        assert "produto${vs.length>1?'s':''}, ${n} peça" in corrido
+        # a frase tem plural dentro ("precisa"/"precisam"): o pedaço comum
+        assert "do seu olho" in corrido
