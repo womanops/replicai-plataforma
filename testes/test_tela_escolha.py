@@ -978,9 +978,21 @@ class TestOModoQueAArteComporta:
     Avisar não resolve: o modo sai da mesa.
     """
 
-    def test_os_dois_modos_que_mexem_na_arte_desligam(self, tela):
-        """Ajustar não tem o que mover; escrever não tem como corrigir."""
-        assert "PRECISA_DE_CAMADAS = { com: '#travaPsd', novo: '#travaTexto' }" in tela
+    def test_os_modos_que_mexem_na_arte_desligam(self, tela):
+        """Ajustar não tem o que mover, escrever não tem como corrigir, e
+        variar não tem onde trocar o preço.
+
+        A linha estava escrita inteira aqui, com os dois modos de então. Entrou
+        um terceiro e o teste quebrou sem que nada estivesse errado. O que vale
+        é a regra: todo modo que precisa de camadas está no mapa, tem a trava
+        escrita na tela e é um valor que existe de verdade no formulário."""
+        m = re.search(r"PRECISA_DE_CAMADAS = \{([^}]*)\}", tela, re.S)
+        assert m, "não achei o mapa dos modos que precisam de camadas"
+        pares = dict(re.findall(r"(\w+):\s*'#(\w+)'", m.group(1)))
+        assert set(pares) == {"com", "novo", "variacao"}, pares
+        for valor, trava in pares.items():
+            assert f'id="{trava}"' in tela, f"a trava #{trava} não existe na tela"
+            assert f'value="{valor}"' in tela, f"não há modo com valor {valor}"
         assert "r.disabled = achatado;" in tela
 
     def test_e_a_escolha_cai_para_o_que_a_arte_permite(self, tela):
@@ -1296,8 +1308,16 @@ class TestAContagemComecaNoClique:
         assert 0 <= i_barra < i_pedido, "a barra acende depois do pedido"
 
     def test_e_ja_diz_de_quantas_pecas(self, tela):
+        """O número é o do trabalho inteiro, e não o dos formatos: numa
+        campanha de 4 produtos em 3 formatos, "0 de 3" seria o preço errado
+        dito no único clique que gasta."""
         corpo = tela.split("$('#btnIr').onclick")[1].split("\n};")[0]
-        assert "0 de ${escolhidos.size}" in corpo
+        m = re.search(r"\$\('#detalhe'\)\.textContent = `0 de \$\{(\w+)\}", corpo)
+        assert m, "o clique não diz de quantas peças"
+        conta = re.search(rf"const {m.group(1)} = (.+?);", corpo, re.S)
+        assert conta and "escolhidos.size" in conta.group(1)
+        assert "planilha.linhas" in conta.group(1), (
+            "a contagem do clique ignora as linhas da planilha")
 
     def test_pedido_recusado_apaga_a_barra(self, tela):
         """Senão a tela fica replicando uma peça que não foi aceita."""
@@ -1746,19 +1766,115 @@ class TestOPainelDaCampanha:
 
 
 class TestADicaDaCampanhaDeVarejo:
-    """A planilha só pode entrar depois que as peças existem: é nelas que ela
-    aponta. Mas quem tem uma campanha de varejo sabe disso antes de subir a
-    arte, e a coluna da esquerda não dizia nada até o trabalho acabar."""
+    """Quem tem uma campanha de varejo chega sabendo disso, e a coluna da
+    esquerda não dizia nada sobre campanha até o trabalho acabar."""
 
     def test_a_dica_existe_na_coluna_de_subir(self, tela):
         assert 'class="dicaCampanha"' in tela
 
-    def test_a_dica_diz_o_nome_do_botao_e_onde_ele_esta(self, tela):
+    def test_a_dica_aponta_para_o_modo_e_nao_para_o_rodape(self, tela):
+        """Ela nasceu mandando rodar primeiro e procurar o botão no rodapé.
+        Com o modo na tela isso virou o caminho longo para o mesmo lugar."""
         trecho = tela.split('class="dicaCampanha"')[1][:600]
-        assert "Campanha por tabela" in trecho
-        assert "rodapé" in trecho
+        assert "Peça base com variação" in trecho
+        assert "rodapé" not in trecho
+
+    def test_a_dica_some_quando_o_modo_esta_escolhido(self, tela):
+        """Ali ela seria a tela mandando fazer o que já está feito."""
+        assert "$('#dicaCampanha').hidden = v === 'variacao';" in tela
 
     def test_a_dica_vem_depois_dos_modos(self, tela):
         """Solta no alto ela viraria recado geral da tela. Ela é o que vem
         depois de escolher como desdobrar."""
         assert tela.index('class="modos"') < tela.index('class="dicaCampanha"')
+
+
+class TestOModoPecaBaseComVariacao:
+    """O quarto modo, que foi o pedido: "ela sobe uma tabela, escolhe os
+    formatos, o sistema lê e gera as variações nos formatos selecionados".
+
+    Antes dele a campanha só existia DEPOIS da entrega, atrás de um menu no
+    rodapé. Quem chega com quarenta produtos na mão não pensa em duas etapas.
+    """
+
+    def test_o_modo_existe_e_tem_nome_de_gente(self, tela):
+        assert 'value="variacao"' in tela
+        assert "Peça base com variação" in tela
+
+    def test_a_planilha_so_aparece_neste_modo(self, tela):
+        """Nos outros três ela seria uma caixa pedindo um arquivo que não vai
+        ser usado."""
+        assert "$('#planilha').hidden = v !== 'variacao';" in tela
+
+    def test_sem_planilha_nao_deixa_replicar(self, tela):
+        """Deixar passar entregaria a arte-base sozinha com cara de campanha
+        feita, e a pessoa só descobriria abrindo o zip."""
+        corpo = tela.split("function pintarRodape()")[1].split("\n}")[0]
+        assert "faltaTabela" in corpo
+        decisao = re.search(r"\$\('#btnIr'\)\.disabled = (.+?);", corpo, re.S)
+        assert decisao and "faltaTabela" in decisao.group(1)
+
+    def test_a_esteira_continua_recebendo_um_dos_tres_modos(self, tela):
+        """`variacao` é a escolha da tela, não um modo de desdobrar: quem
+        monta a peça continua sendo o mesmo. Mandar `modo=variacao` para o
+        servidor seria inventar uma quarta esteira que não existe."""
+        corpo = tela.split("$('#btnIr').onclick")[1].split("\n};")[0]
+        assert "fd.set('modo', quer ? 'com' : modoPeca());" in corpo
+        assert "fd.set('variacao', '1')" in corpo
+
+    def test_a_planilha_sobe_para_o_rascunho(self, tela):
+        """Ela entra ANTES de rodar: é o que permite o pedido ser um só."""
+        assert "`/jobs/${rascunho}/campanha/tabela`" in tela
+
+    def test_arte_nova_esquece_a_planilha_da_anterior(self, tela):
+        """A tabela estava guardada no rascunho que acabou de ser apagado."""
+        assert "planilha = null; $('#planilhaLida').hidden = true;" in tela
+
+    def test_o_rodape_conta_as_pecas_da_campanha_inteira(self, tela):
+        corpo = tela.split("function pintarRodape()")[1].split("\n}")[0]
+        assert "n * (1 + planilha.linhas)" in corpo
+
+    def test_quando_nao_casa_sozinho_a_tela_abre_o_apontar(self, tela):
+        """Com as peças-base prontas e a planilha sem par, a máquina para. A
+        tela não pode parar junto: ela abre onde se aponta."""
+        assert "cp.status === 'perguntar'" in tela
+        trecho = tela.split("cp.status === 'perguntar'")[1][:400]
+        assert "abrirCampanha()" in trecho
+
+    def test_o_aviso_de_apontar_nao_se_repete(self, tela):
+        """O pulso bate a cada 2,5 s: sem trava a tela avisaria para sempre."""
+        assert "perguntouDaCampanha = true" in tela
+        assert "!perguntouDaCampanha" in tela
+
+    def test_a_tabela_guardada_poupa_escolher_o_arquivo_de_novo(self, tela):
+        """Mesmo arquivo, mesma pasta, mesmo trabalho: pedir de novo é fazer
+        duas vezes."""
+        corpo = tela.split("async function abrirCampanha()")[1].split("\n}")[0]
+        assert "campanha/tabela" in corpo
+        assert "cpvUsarTabela(t)" in corpo
+
+    def test_o_palpite_chega_marcado_e_nao_aplicado(self, tela):
+        """Quem assina confirma ou muda — a régua mede, não decide."""
+        corpo = tela.split("function cpvUsarTabela(d)")[1].split("\n}")[0]
+        assert "d.depara" in corpo and "cpv.ligas[l.alvo]" in corpo
+
+    def test_ha_um_exemplo_de_planilha_para_baixar(self, tela):
+        """Explicar por escrito que a coluna se chama como a camada é mais
+        difícil do que mostrar."""
+        assert "exemplo-de-tabela.csv" in tela
+
+
+class TestORecadoDaCampanhaInteira:
+    """Coluna sem lugar na peça e linha em branco no fim da planilha valem
+    para a campanha toda. Repetidas em cada produto virariam ruído; caladas,
+    a pessoa procura nas peças um preço promocional que nunca foi aplicado."""
+
+    def test_o_painel_mostra_os_avisos_da_campanha(self, tela):
+        corpo = tela.split("function pintarVarejo(d)")[1].split("\nfunction ")[0]
+        assert "cp.avisos" in corpo
+        assert "recadoDaCampanha" in corpo
+
+    def test_e_nao_e_o_aviso_de_uma_linha_so(self, tela):
+        """`v.avisos` é da linha e já aparece ao lado da peça dela."""
+        corpo = tela.split("function pintarVarejo(d)")[1].split("\nfunction ")[0]
+        assert "(v.avisos || [])" not in corpo.split("recadoDaCampanha")[0][-300:]

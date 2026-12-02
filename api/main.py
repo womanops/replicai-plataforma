@@ -23,7 +23,8 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Streamin
 
 from api import ambiente, cobranca, contas, correio, tranca, trabalhos, uso
 from api.pipeline import MARCA_DA_MAO, cor_da_linha as _cor_da_linha
-from api.tarefas import (MODOS, MODO_PADRAO, TEXTO_NOVO, modo_possivel, previas,
+from api.tarefas import (MODOS, MODO_PADRAO, SO_FORMATO, TEXTO_NOVO,
+                         modo_possivel, previas,
                          processar, processar_video, redesenhar, refazer_fundo,
                          prever_campanha, refazer_peca, rodar_campanha)
 from api.fila import FILA_VIDEO, fila_do_ambiente
@@ -542,6 +543,21 @@ def meus_eventos(mes: str = "", c: contas.Conta = Depends(quem_e)):
     return {"mes": mes or uso._mes(), "eventos": uso.eventos(c.id, mes)}
 
 
+@app.get("/exemplo-de-tabela.csv")
+def exemplo_de_tabela():
+    """Uma planilha de quatro produtos, para quem nunca fez uma.
+
+    Explicar por escrito que a coluna se chama como a camada é mais difícil do
+    que mostrar: o arquivo abre no Excel, a pessoa troca os produtos pelos dela
+    e sobe de volta.
+    """
+    arq = WEB / "exemplo-de-tabela.csv"
+    if not arq.exists():
+        raise HTTPException(404, "o exemplo não está aqui")
+    return FileResponse(arq, media_type="text/csv",
+                        filename="exemplo-de-tabela.csv")
+
+
 @app.get("/assets/{nome}")
 def arquivo_da_marca(nome: str):
     """A marca e o ícone. Servidos daqui porque a tela é um arquivo só e a
@@ -832,7 +848,8 @@ def jogar_fora(job: str, c: contas.Conta = Depends(quem_e)):
 @app.post("/jobs/{job}/rodar", status_code=202)
 def rodar(job: str, formatos: str = Form(...), headline: str = Form(""),
           cta: str = Form(""), titulo: str = Form(""), brief: str = Form(""),
-          modo: str = Form(MODO_PADRAO), c: contas.Conta = Depends(conta_atual)):
+          modo: str = Form(MODO_PADRAO), variacao: str = Form(""),
+          c: contas.Conta = Depends(conta_atual)):
     """Põe para rodar um rascunho que já tem arte — e prancheta, se precisava.
 
     É a segunda metade do envio. A primeira sobe a arte e descobre as
@@ -856,6 +873,21 @@ def rodar(job: str, formatos: str = Form(...), headline: str = Form(""),
     if modo == TEXTO_NOVO and not headline.strip():
         raise HTTPException(422, "para escrever texto novo preciso da chamada")
 
+    # "peça base com variação": a tabela já foi subida neste rascunho e a
+    # campanha vem emendada na mesma passada. É um pedido só porque é um
+    # trabalho só — ninguém sobe uma planilha de quarenta produtos para
+    # depois decidir se quer as quarenta peças
+    quer_variacao = variacao.strip().lower() in ("1", "true", "sim", "on")
+    guardada = (estado.get("campanha") or {}).get("arquivo") if quer_variacao else None
+    if quer_variacao:
+        if not guardada:
+            raise HTTPException(409, "suba a tabela antes: é ela que diz quais "
+                                     "variações têm de sair")
+        if modo == SO_FORMATO:
+            raise HTTPException(422, "esta arte é uma imagem só, sem camadas: "
+                                     "não há onde trocar produto e preço. Mande "
+                                     "o PSD para fazer variação")
+
     pedidos = [f.strip() for f in formatos.split(",") if f.strip()]
     if not pedidos:
         raise HTTPException(422, "escolha ao menos um formato")
@@ -863,7 +895,12 @@ def rodar(job: str, formatos: str = Form(...), headline: str = Form(""),
     if desconhecidos:
         raise HTTPException(422, f"formato desconhecido: {', '.join(desconhecidos)}. "
                                  f"Veja /formatos")
-    pode, porque = uso.cabe(c.id, cobranca.plano_valendo(c), pecas=len(pedidos),
+    # a arte-base sai uma vez em cada formato, e cada linha da tabela sai
+    # outra: 3 formatos e 40 produtos são 123 peças, e isso tem de ser
+    # recusado ANTES de rodar, não na centésima
+    linhas = int((estado.get("campanha") or {}).get("linhas") or 0) if quer_variacao else 0
+    quantas = len(pedidos) * (1 + linhas)
+    pode, porque = uso.cabe(c.id, cobranca.plano_valendo(c), pecas=quantas,
                             dia_do_ciclo=cobranca.dia_do_ciclo(c))
     if not pode:
         raise HTTPException(402, porque)
@@ -871,12 +908,15 @@ def rodar(job: str, formatos: str = Form(...), headline: str = Form(""),
     arte = trabalhos.pasta_do(c.id, job) / estado["arte"]
     trabalhos.gravar(c.id, job, {"formatos": pedidos, "headline": headline, "cta": cta,
                                  "brief": brief, "modo": modo, "status": "na fila",
+                                 "variacao": quer_variacao,
                                  **({"titulo": titulo} if titulo else {})})
+    tabela = str(trabalhos.pasta_do(c.id, job) / guardada) if guardada else ""
     trabalhos.gravar(c.id, job, {"id_na_fila": FILA.enfileirar(
         processar, c.id, job, str(arte), pedidos, headline, cta, brief,
-        estado.get("prancheta", ""), False, modo)})
+        estado.get("prancheta", ""), False, modo, tabela)})
     return {"job": job, "status": trabalhos.ler(c.id, job)["status"],
-            "formatos": pedidos}
+            "formatos": pedidos, "pecas": quantas,
+            **({"linhas": linhas} if quer_variacao else {})}
 
 
 @app.post("/jobs/{job}/prancheta", status_code=202)
@@ -1043,6 +1083,41 @@ def alvos_da_campanha(job: str, c: contas.Conta = Depends(quem_e)):
             "saida": peca.get("saida") or f"{prontas[0]}.png",
             "alvos": campanha.alvos_da_peca(peca),
             "tipos": list(campanha.TIPOS)}
+
+
+@app.get("/jobs/{job}/campanha/tabela")
+def ver_a_tabela(job: str, c: contas.Conta = Depends(quem_e)):
+    """O que a planilha já guardada neste trabalho tem dentro.
+
+    A tabela sobe uma vez, no começo, e quem precisa dela depois é a tela do
+    de-para. Sem isto a pessoa escolhia o arquivo de novo para apontar duas
+    colunas: o mesmo arquivo, da mesma pasta, para o mesmo trabalho.
+    """
+    from api import campanha
+    try:
+        estado = trabalhos.ler(c.id, job)
+    except ValueError:
+        raise HTTPException(400, "identificador inválido")
+    if estado is None:
+        raise HTTPException(404, "trabalho não existe")
+    guardada = (estado.get("campanha") or {}).get("arquivo")
+    if not guardada:
+        raise HTTPException(404, "este trabalho não tem tabela")
+    caminho = trabalhos.pasta_do(c.id, job) / guardada
+    if not caminho.exists():
+        raise HTTPException(404, "a tabela não está mais aqui")
+    try:
+        lida = campanha.ler_tabela(caminho)
+    except Exception as e:
+        raise HTTPException(422, f"não consegui ler a tabela: {e}")
+    palpites = {col: campanha.palpite_de_tipo(col, [l.get(col, "")
+                                                    for l in lida.linhas[:20]])
+                for col in lida.colunas}
+    return {"job": job, "arquivo": guardada, "colunas": lida.colunas,
+            "linhas": len(lida.linhas),
+            "exemplo": lida.linhas[0] if lida.linhas else {},
+            "tipos": palpites, "avisos": lida.avisos,
+            "depara": (estado.get("campanha") or {}).get("depara") or []}
 
 
 @app.post("/jobs/{job}/campanha/tabela")

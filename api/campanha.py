@@ -19,6 +19,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -411,6 +412,69 @@ def rotulo_da_linha(linha: dict, depara: list[dict]) -> str:
 
 
 # --- o palpite de tipo -------------------------------------------------------
+
+def _chave(nome: str) -> str:
+    """O nome sem o que atrapalha comparar: acento, caixa, espaço, pontuação.
+
+    `Preço`, `preco`, `PREÇO ` e `preço (R$)` são a mesma intenção escrita por
+    pessoas diferentes: a planilha vem do cliente e a camada vem do designer,
+    e nunca combinaram a grafia entre si.
+    """
+    sem = unicodedata.normalize("NFKD", str(nome or ""))
+    sem = "".join(c for c in sem if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]", "", sem.lower())
+
+
+def casar_colunas(alvos: list[dict], tabela: "Tabela") -> tuple[list[dict], list[str]]:
+    """O de-para que dá para adivinhar sozinho, e as colunas que sobraram.
+
+    Devolve `(ligações, colunas sem lugar)`. Quando o PSD foi nomeado como se
+    deve — uma camada `produto`, uma `preco`, uma `foto` — e a planilha usa as
+    mesmas palavras, não há nada que perguntar: perguntar aqui seria pedir que
+    a pessoa redigite o que já está escrito nos dois lados.
+
+    O que NÃO acontece aqui é adivinhar no escuro. Só casa nome com nome: o
+    exato, e depois o que contém o outro quando há um único candidato. Coluna
+    que não casou volta na lista e vai ser apontada à mão: trocar o preço pelo
+    nome do produto em quarenta peças por um palpite calado é o erro que esta
+    função existe para não cometer, e o alvo errado tem a mesma cara de peça
+    pronta que o certo.
+    """
+    livres = {a["nome"]: _chave(a["nome"]) for a in alvos}
+    ligacoes: list[dict] = []
+    sobraram: list[str] = []
+
+    def amostra(col: str) -> list[str]:
+        return [str(l.get(col, "")) for l in tabela.linhas[:20]]
+
+    def ligar(col: str, nome: str) -> None:
+        ligacoes.append({"coluna": col, "alvo": nome,
+                         "tipo": palpite_de_tipo(col, amostra(col))})
+        livres.pop(nome, None)
+
+    pendentes = [c for c in tabela.colunas if str(c).strip()]
+
+    # 1) o nome igual ao nome
+    restam = []
+    for col in pendentes:
+        igual = [n for n, k in livres.items() if k == _chave(col)]
+        if len(igual) == 1:
+            ligar(col, igual[0])
+        else:
+            restam.append(col)
+
+    # 2) um contém o outro, e só se houver um único candidato: `preço (R$)` na
+    #    camada `preco` é a mesma coisa; com duas camadas candidatas, não é
+    for col in restam:
+        k = _chave(col)
+        perto = [n for n, c in livres.items() if k and c and (k in c or c in k)]
+        if len(perto) == 1:
+            ligar(col, perto[0])
+        else:
+            sobraram.append(col)
+
+    return ligacoes, sobraram
+
 
 def palpite_de_tipo(coluna: str, amostra: list[str]) -> str:
     """O tipo que esta coluna PARECE ter, pelo nome e pelo conteúdo.

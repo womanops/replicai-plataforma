@@ -642,3 +642,243 @@ class TestAnimarUmaVariacao:
                          data={"formatos": "v99--ig-feed-1x1", "preset": "editorial",
                                "segundos": 5})
         assert r.status_code == 422
+
+
+class TestPecaBaseComVariacao:
+    """O quarto modo: a planilha entra ANTES de rodar e a campanha vem
+    emendada na mesma passada.
+
+    Antes disto a campanha só existia depois da entrega, atrás de um menu no
+    rodapé: "não consegui ver onde subo a tabela". Quem chega com quarenta
+    produtos na mão não pensa em duas etapas; pensa "é esta arte, com estes
+    produtos, nestes formatos".
+    """
+
+    @staticmethod
+    def rascunho_de(cliente, com_camadas=True):
+        """Um rascunho: arte subida, formatos ainda não escolhidos.
+
+        Sem formatos no envio o trabalho fica em rascunho, que é a fase em que
+        a planilha entra. Quem decide se há camadas é a extensão da arte
+        guardada, e não o conteúdo do arquivo — por isso dá para trocar o nome
+        em vez de montar um PSD de verdade só para este teste.
+        """
+        from api import trabalhos
+        buf = io.BytesIO()
+        Image.new("RGB", (900, 900), (30, 30, 60)).save(buf, "PNG")
+        buf.seek(0)
+        r = cliente.post("/jobs", files={"arte": ("kv.png", buf, "image/png")})
+        assert r.status_code in (200, 202), r.text
+        job = r.json()["job"]
+        if com_camadas:
+            pasta = trabalhos.pasta_do(cliente.conta.id, job)
+            (pasta / "kv.psd").write_bytes(b"8BPS")
+            trabalhos.gravar(cliente.conta.id, job, {"arte": "kv.psd"})
+        return job
+
+    @pytest.fixture
+    def rascunho(self, cliente):
+        return self.rascunho_de(cliente)
+
+    def subir_tabela(self, cliente, job, texto=None):
+        return cliente.post(f"/jobs/{job}/campanha/tabela",
+                            files={"tabela": tabela(texto) if texto else tabela()})
+
+    def test_sem_tabela_a_variacao_nao_roda(self, cliente, rascunho):
+        """Deixar passar entregaria a arte-base sozinha com cara de campanha."""
+        r = cliente.post(f"/jobs/{rascunho}/rodar",
+                         data={"formatos": ",".join(FORMATOS), "modo": "com",
+                               "variacao": "1"})
+        assert r.status_code == 409
+        assert "tabela" in r.json()["detail"]
+
+    def test_a_tabela_vai_junto_para_a_esteira(self, cliente, rascunho):
+        """Um pedido só: quem desdobra recebe a planilha e emenda a campanha."""
+        assert self.subir_tabela(cliente, rascunho).status_code == 200
+        r = cliente.post(f"/jobs/{rascunho}/rodar",
+                         data={"formatos": ",".join(FORMATOS), "modo": "com",
+                               "variacao": "1"})
+        assert r.status_code == 202, r.text
+        nome, args = cliente.fila.pedidos[-1]
+        assert nome == "processar"
+        assert str(args[-1]).endswith("tabela.csv"), args
+
+    def test_o_trabalho_fica_marcado_como_variacao(self, cliente, rascunho):
+        from api import trabalhos
+        self.subir_tabela(cliente, rascunho)
+        cliente.post(f"/jobs/{rascunho}/rodar",
+                     data={"formatos": ",".join(FORMATOS), "modo": "com",
+                           "variacao": "1"})
+        assert trabalhos.ler(cliente.conta.id, rascunho)["variacao"] is True
+
+    def test_a_conta_de_pecas_inclui_as_linhas(self, cliente, rascunho):
+        """2 formatos e 2 produtos são 6 peças, não 2: a arte-base sai nos
+        dois, e cada linha sai nos dois. Cobrar e avisar pelo número errado é
+        descobrir o certo na centésima peça."""
+        self.subir_tabela(cliente, rascunho)
+        r = cliente.post(f"/jobs/{rascunho}/rodar",
+                         data={"formatos": ",".join(FORMATOS), "modo": "com",
+                               "variacao": "1"})
+        assert r.json()["pecas"] == len(FORMATOS) * 3
+        assert r.json()["linhas"] == 2
+
+    def test_sem_variacao_nada_muda(self, cliente, rascunho):
+        """A tabela guardada não faz campanha sozinha: quem pede é o modo."""
+        self.subir_tabela(cliente, rascunho)
+        r = cliente.post(f"/jobs/{rascunho}/rodar",
+                         data={"formatos": ",".join(FORMATOS), "modo": "com"})
+        assert r.status_code == 202
+        nome, args = cliente.fila.pedidos[-1]
+        assert nome == "processar" and args[-1] == ""
+        assert r.json()["pecas"] == len(FORMATOS)
+
+    def test_arte_achatada_nao_faz_variacao(self, cliente):
+        """Sem camadas não há onde trocar produto e preço. A tela já esconde o
+        modo; a porta recusa de novo, porque a tela não é a única entrada."""
+        job = self.rascunho_de(cliente, com_camadas=False)
+        self.subir_tabela(cliente, job)
+        r = cliente.post(f"/jobs/{job}/rodar",
+                         data={"formatos": ",".join(FORMATOS), "modo": "com",
+                               "variacao": "1"})
+        assert r.status_code == 422
+        assert "PSD" in r.json()["detail"]
+
+    def test_o_plano_recusa_pela_campanha_inteira(self, cliente, rascunho,
+                                                  monkeypatch):
+        """A franquia tem de ser medida pelas 6, não pelas 2 da arte-base."""
+        from api import main as m
+        monkeypatch.setattr(m.uso, "cabe",
+                            lambda *a, **k: (k.get("pecas", 0) <= 3, "não cabe"))
+        self.subir_tabela(cliente, rascunho)
+        r = cliente.post(f"/jobs/{rascunho}/rodar",
+                         data={"formatos": ",".join(FORMATOS), "modo": "com",
+                               "variacao": "1"})
+        assert r.status_code == 402
+
+
+class TestATabelaGuardadaVolta:
+    """Ela sobe uma vez, no começo. Pedir o arquivo de novo na tela do de-para
+    é mandar escolher o mesmo arquivo, da mesma pasta, para o mesmo trabalho."""
+
+    def test_devolve_colunas_exemplo_e_palpite(self, cliente, job_pronto):
+        cliente.post(f"/jobs/{job_pronto}/campanha/tabela",
+                     files={"tabela": tabela()})
+        r = cliente.get(f"/jobs/{job_pronto}/campanha/tabela")
+        assert r.status_code == 200
+        d = r.json()
+        assert d["colunas"] == ["produto", "preco"]
+        assert d["linhas"] == 2
+        assert d["exemplo"]["produto"] == "Arroz 5kg"
+        assert d["tipos"]["preco"] == "preco"
+
+    def test_sem_tabela_diz_que_nao_ha(self, cliente, job_pronto):
+        assert cliente.get(f"/jobs/{job_pronto}/campanha/tabela").status_code == 404
+
+    def test_o_depara_ja_adivinhado_volta_junto(self, cliente, job_pronto):
+        """Quem abre o apontar depois de a máquina ter casado o que deu já
+        encontra o palpite marcado, e corrige em vez de começar do zero."""
+        from api import trabalhos
+        cliente.post(f"/jobs/{job_pronto}/campanha/tabela",
+                     files={"tabela": tabela()})
+        trabalhos.gravar(cliente.conta.id, job_pronto, {"campanha": {
+            **(trabalhos.ler(cliente.conta.id, job_pronto)["campanha"]),
+            "depara": DEPARA}})
+        assert cliente.get(f"/jobs/{job_pronto}/campanha/tabela").json()["depara"] == DEPARA
+
+
+class TestAEmendaDaCampanha:
+    """O que acontece entre a arte-base ficar pronta e as variações saírem.
+
+    É aqui que o pedido único se decide: ou a planilha casa com as camadas e a
+    campanha corre sem perguntar nada, ou ela PARA com as peças-base na mão e
+    a tela abre o apontar. O que não pode é rodar no palpite: quarenta peças
+    com a coluna no lugar errado têm a mesma cara de peça pronta que as certas,
+    e isso só se descobre no cliente.
+    """
+
+    def preparar(self, cliente, job, texto):
+        from api import trabalhos
+        tab = trabalhos.pasta_do(cliente.conta.id, job) / "tabela.csv"
+        tab.write_text(texto, encoding="utf-8")
+        return str(tab)
+
+    def espiar_campanha(self, monkeypatch):
+        from api import tarefas
+        chamadas = []
+        monkeypatch.setattr(tarefas, "rodar_campanha",
+                            lambda *a, **k: chamadas.append((a, k)))
+        return chamadas
+
+    def test_casou_tudo_entao_roda_sem_perguntar(self, cliente, job_pronto,
+                                                 monkeypatch):
+        from api import tarefas
+        chamadas = self.espiar_campanha(monkeypatch)
+        tab = self.preparar(cliente, job_pronto,
+                            "produto,preco\nArroz,19.90\nFeijão,8.49\n")
+        tarefas.emendar_campanha(cliente.conta.id, job_pronto, tab, FORMATOS)
+        assert len(chamadas) == 1
+        ligacoes = chamadas[0][0][3]
+        assert {l["coluna"]: l["alvo"] for l in ligacoes} == {
+            "produto": "produto", "preco": "preco"}
+
+    def test_nao_casou_nada_entao_para_e_pergunta(self, cliente, job_pronto,
+                                                  monkeypatch):
+        from api import tarefas, trabalhos
+        chamadas = self.espiar_campanha(monkeypatch)
+        tab = self.preparar(cliente, job_pronto, "col a,col b\nArroz,19.90\n")
+        tarefas.emendar_campanha(cliente.conta.id, job_pronto, tab, FORMATOS)
+        assert chamadas == [], "rodou no escuro"
+        cp = trabalhos.ler(cliente.conta.id, job_pronto)["campanha"]
+        assert cp["status"] == "perguntar"
+        assert cp["colunas"] == ["col a", "col b"]
+
+    def test_a_coluna_que_sobrou_nao_para_mas_e_dita(self, cliente, job_pronto,
+                                                     monkeypatch):
+        """SKU e código de barras não têm lugar na arte e não deviam ter."""
+        from api import tarefas
+        chamadas = self.espiar_campanha(monkeypatch)
+        tab = self.preparar(cliente, job_pronto,
+                            "produto,preco,sku\nArroz,19.90,71234\n")
+        tarefas.emendar_campanha(cliente.conta.id, job_pronto, tab, FORMATOS)
+        assert len(chamadas) == 1
+        assert chamadas[0][0][5] == ["sku"]
+
+    def test_o_que_sobrou_vira_aviso_da_campanha(self, cliente, job_pronto):
+        """Calado, o que acontece é a pessoa procurar na peça um preço
+        promocional que nunca foi aplicado."""
+        from api import tarefas, trabalhos
+        tab = self.preparar(cliente, job_pronto, "produto,preco\nArroz,19.90\n")
+        tarefas.rodar_campanha(cliente.conta.id, job_pronto, tab,
+                               DEPARA, [], sobraram=["preço promocional"])
+        avisos = trabalhos.ler(cliente.conta.id, job_pronto)["campanha"]["avisos"]
+        assert any("preço promocional" in a for a in avisos)
+
+    def test_tabela_ilegivel_nao_deixa_o_trabalho_mudo(self, cliente, job_pronto,
+                                                       monkeypatch):
+        from api import tarefas, trabalhos
+        self.espiar_campanha(monkeypatch)
+        tarefas.emendar_campanha(cliente.conta.id, job_pronto,
+                                 "/nao/existe/tabela.csv", FORMATOS)
+        cp = trabalhos.ler(cliente.conta.id, job_pronto)["campanha"]
+        assert cp["status"] == "erro" and cp["erro"]
+
+
+class TestOExemploDePlanilha:
+    """Quem nunca fez uma planilha de campanha não precisa de um parágrafo
+    explicando que a coluna se chama como a camada: precisa de um arquivo que
+    abre no Excel."""
+
+    def test_o_exemplo_baixa(self, cliente):
+        r = cliente.get("/exemplo-de-tabela.csv")
+        assert r.status_code == 200
+        assert "produto" in r.text and "preço" in r.text
+
+    def test_e_o_exemplo_e_uma_tabela_que_eu_leio(self, cliente, tmp_path):
+        """Entregar de exemplo uma planilha que a própria ferramenta recusa
+        seria o pior primeiro passo possível."""
+        from api import campanha
+        arq = tmp_path / "exemplo.csv"
+        arq.write_bytes(cliente.get("/exemplo-de-tabela.csv").content)
+        lida = campanha.ler_tabela(arq)
+        assert len(lida.linhas) >= 3
+        assert "produto" in lida.colunas

@@ -311,3 +311,68 @@ class TestQualNumeroEOPreco:
         texto, avisos = self._troca("Leve 3 pague 2")
         assert texto == "Leve 3 pague 2"
         assert any("nenhum com" in a for a in avisos)
+
+
+class TestCasarColunasComAsCamadas:
+    """O de-para que a máquina consegue adivinhar sozinha.
+
+    Quando o PSD foi nomeado como se deve e a planilha usa as mesmas palavras,
+    perguntar é pedir que a pessoa redigite o que já está escrito dos dois
+    lados. Quando NÃO dá para saber, não inventa: a coluna volta na lista e
+    alguém aponta."""
+
+    def alvos(self, *nomes):
+        return [{"nome": n} for n in nomes]
+
+    def tab(self, colunas, linha):
+        return campanha.Tabela(colunas=list(colunas), linhas=[linha], avisos=[])
+
+    def test_o_nome_igual_casa_apesar_do_acento_e_da_caixa(self):
+        lig, sobrou = campanha.casar_colunas(
+            self.alvos("produto", "preco"),
+            self.tab(["PRODUTO", "Preço"], {"PRODUTO": "Arroz", "Preço": "19,90"}))
+        assert {l["coluna"]: l["alvo"] for l in lig} == {
+            "PRODUTO": "produto", "Preço": "preco"}
+        assert sobrou == []
+
+    def test_um_contem_o_outro_quando_o_candidato_e_unico(self):
+        lig, sobrou = campanha.casar_colunas(
+            self.alvos("preco"), self.tab(["preço (R$)"], {"preço (R$)": "9,90"}))
+        assert lig[0]["alvo"] == "preco" and sobrou == []
+
+    def test_com_dois_candidatos_nao_escolhe(self):
+        """`preco` casaria com `preco-de` e `preco-por`: escolher no par ou
+        ímpar é trocar o preço cheio pelo promocional em quarenta peças."""
+        lig, sobrou = campanha.casar_colunas(
+            self.alvos("preco-de", "preco-por"),
+            self.tab(["preco"], {"preco": "9,90"}))
+        assert lig == [] and sobrou == ["preco"]
+
+    def test_o_alvo_nao_recebe_duas_colunas(self):
+        """A segunda apagaria a primeira, e o servidor recusaria o de-para."""
+        lig, _ = campanha.casar_colunas(
+            self.alvos("preco"),
+            self.tab(["preco", "preco2"], {"preco": "9,90", "preco2": "8,90"}))
+        assert len(lig) == 1
+
+    def test_a_coluna_sem_par_sobra_e_nao_atrapalha(self):
+        """A planilha do cliente vem com SKU e código de barras."""
+        lig, sobrou = campanha.casar_colunas(
+            self.alvos("produto"),
+            self.tab(["produto", "sku"], {"produto": "Arroz", "sku": "71234"}))
+        assert [l["alvo"] for l in lig] == ["produto"]
+        assert sobrou == ["sku"]
+
+    def test_o_tipo_vem_do_palpite(self):
+        lig, _ = campanha.casar_colunas(
+            self.alvos("preco", "foto"),
+            self.tab(["preco", "foto"],
+                     {"preco": "R$ 19,90", "foto": "https://x/a.png"}))
+        tipos = {l["coluna"]: l["tipo"] for l in lig}
+        assert tipos == {"preco": campanha.PRECO, "foto": campanha.IMAGEM}
+
+    def test_coluna_sem_nome_nao_entra(self):
+        lig, sobrou = campanha.casar_colunas(
+            self.alvos("produto"), self.tab(["produto", "  "],
+                                            {"produto": "Arroz", "  ": "x"}))
+        assert len(lig) == 1 and sobrou == []

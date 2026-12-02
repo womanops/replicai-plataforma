@@ -219,8 +219,14 @@ def _fonte_da_conta(conta: str, pasta):
 
 def processar(conta: str, job: str, arte: str, formatos: list[str], headline: str,
               cta: str, brief: str, prancheta: str = "", final: bool = False,
-              modo: str = MODO_PADRAO) -> None:
-    """O que o worker executa. Fora da API de propósito: é o pedaço pesado."""
+              modo: str = MODO_PADRAO, tabela: str = "") -> None:
+    """O que o worker executa. Fora da API de propósito: é o pedaço pesado.
+
+    Com `tabela`, a campanha de varejo vem emendada na mesma passada: a arte
+    sai uma vez e vira uma peça por linha. É uma passada só porque tem de ser
+    uma passada só — a planilha aponta para camadas, e as camadas só existem
+    depois que a arte-base passou pela esteira.
+    """
     from time import time
     # o relógio começa aqui, e não quando o trabalho entrou na fila: é com ele
     # que a tela estima quanto falta, e esperar na fila não é progresso
@@ -254,6 +260,8 @@ def processar(conta: str, job: str, arte: str, formatos: list[str], headline: st
                                "descartados": r.descartados,
                                "psd": r.psd,
                                "custo": r.custo})
+        if tabela and r.prontas:
+            emendar_campanha(conta, job, tabela, sorted(r.prontas))
     except Exception as e:
         # sem isto o trabalho fica "rodando" para sempre e ninguém sabe por quê
         trabalhos.gravar(conta, job, {"status": "erro", "erro": str(e)})
@@ -456,8 +464,55 @@ def redesenhar(conta: str, job: str, formato: str) -> None:
                                              **({"aviso": falhou} if falhou else {})}})
 
 
+def emendar_campanha(conta: str, job: str, tabela: str,
+                     prontas: list[str]) -> None:
+    """Liga a tabela às camadas da peça que acabou de sair, e roda a campanha.
+
+    O de-para que dá para adivinhar pelos nomes, adivinha: PSD nomeado como se
+    deve e planilha com as mesmas palavras não têm o que perguntar, e perguntar
+    ali é pedir que a pessoa redigite o que já está escrito dos dois lados.
+
+    O que não dá para adivinhar, não inventa. Sem nenhuma ligação possível o
+    trabalho PARA com as peças-base na mão e a tela abre o apontar: quarenta
+    peças com a coluna no lugar errado têm a mesma cara de peça pronta que as
+    certas, e isso só se descobre no cliente.
+
+    Coluna que sobrou é outra coisa, e não para nada: a planilha do cliente vem
+    com SKU, categoria e código de barras, que não têm lugar na arte e não
+    deviam ter. Ela entra como aviso da campanha, dizendo o nome do que ficou
+    de fora.
+    """
+    import json
+
+    from api import campanha
+
+    pasta = trabalhos.pasta_do(conta, job)
+    antes = (trabalhos.ler(conta, job) or {}).get("campanha") or {}
+    try:
+        base = json.loads((pasta / "pecas" / f"{prontas[0]}.json")
+                          .read_text(encoding="utf-8"))
+        lida = campanha.ler_tabela(Path(tabela))
+    except Exception as e:
+        trabalhos.gravar(conta, job, {"campanha": {
+            **antes, "status": "erro",
+            "erro": f"não consegui ler a tabela da campanha: {e}"}})
+        return
+
+    ligacoes, sobraram = campanha.casar_colunas(campanha.alvos_da_peca(base), lida)
+    problemas = campanha.conferir_depara(base, lida, ligacoes)
+    if problemas:
+        trabalhos.gravar(conta, job, {"campanha": {
+            **antes, "status": "perguntar", "depara": ligacoes,
+            "colunas": lida.colunas, "linhas": len(lida.linhas),
+            "faltando": sobraram, "problemas": problemas,
+            "avisos": list(lida.avisos)}})
+        return
+
+    rodar_campanha(conta, job, tabela, ligacoes, prontas, sobraram)
+
+
 def rodar_campanha(conta: str, job: str, tabela: str, depara: list[dict],
-                   formatos: list[str]) -> None:
+                   formatos: list[str], sobraram: list[str] | None = None) -> None:
     """Multiplica as peças já montadas pelas linhas da tabela.
 
     Roda DEPOIS do desdobramento normal, e não no lugar dele: a arte-base
@@ -480,9 +535,16 @@ def rodar_campanha(conta: str, job: str, tabela: str, depara: list[dict],
     pasta = trabalhos.pasta_do(conta, job)
     lida = campanha.ler_tabela(Path(tabela))
     total = len(lida) * len(formatos)
+    avisos = list(lida.avisos)
+    # coluna que não achou lugar na peça: não impede nada, mas quem conferir
+    # precisa saber que ela existiu e ficou de fora. Calado, o que acontece é
+    # a pessoa procurar na peça um preço promocional que nunca foi aplicado
+    if sobraram:
+        avisos.append("Sem lugar na peça, e por isso fora das variações: "
+                      + ", ".join(sobraram))
     estado = {"status": "rodando", "desde": time(), "feito": 0, "total": total,
               "colunas": lida.colunas, "depara": depara,
-              "avisos": list(lida.avisos)}
+              "sobraram": list(sobraram or []), "avisos": avisos}
     trabalhos.gravar(conta, job, {"campanha": estado})
 
     bases: dict[str, dict] = {}

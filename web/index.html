@@ -637,6 +637,18 @@ label.modo small{display:none;color:var(--mut);font-size:12px;line-height:1.4;ma
 label.modo.on small{display:block}
 label.modo{border-left:3px solid transparent}
 .dicaCampanha{margin:10px 2px 0;font-size:12px;color:var(--mut);line-height:1.45}
+.planilha{margin:12px 0 0;border:1px solid var(--linha);border-radius:12px;padding:13px 14px}
+.planilha>.rot{display:block;font:500 10.5px var(--mono);letter-spacing:.12em;
+  color:var(--mut);text-transform:uppercase;margin-bottom:7px}
+.planilha .nota{margin:0 0 10px;font-size:12px;color:var(--mut);line-height:1.45}
+.planilha .nota b{color:var(--fg);font-weight:600}
+.planilha .nota i{font-style:normal;font-family:var(--mono);font-size:11.5px;color:var(--fg)}
+.planilha .lida{margin:9px 0 0;font-size:12.5px;color:var(--sinal);line-height:1.4}
+.planilha .lida.ruim{color:var(--err)}
+.planilha .exemplo{display:inline-block;margin:9px 0 0 12px;font-size:12px;color:var(--mut)}
+#varejo .recadoDaCampanha{margin:0 0 14px;padding:9px 12px;border-radius:9px;
+  border:1px solid var(--linha);border-left:3px solid var(--aviso,#C9A227);
+  background:var(--painel2);font-size:12.5px;color:var(--mut);line-height:1.45}
 .dicaCampanha b{color:var(--fg);font-weight:600}
 label.modo.on{background:var(--vinho-fundo);border-left-color:var(--vinho)}
 label.modo.on b{color:var(--rosa)}
@@ -1130,14 +1142,38 @@ header .saldo.apertado .fio i{background:var(--err)}
         <small class="travado" id="travaTexto" hidden>Indisponível para esta arte: sem
         camadas não há como ajustar o que for escrito, e a chamada sairia onde caiu, na
         fonte que a máquina escolheu. Mande o PSD para escrever texto novo.</small></span></label>
+      <!-- o quarto modo: a planilha entra ANTES de rodar, e a campanha vem
+           emendada na mesma passada. Antes disso a campanha só existia depois
+           da entrega, escondida no rodapé, e quem chega com quarenta produtos
+           na mão não pensa em duas etapas: pensa "é esta arte, com estes
+           produtos, nestes formatos" -->
+      <label class="modo"><input type="radio" name="modo" value="variacao">
+        <span><b>Peça base com variação</b>
+        <small>Uma planilha com produto, preço e oferta vira uma peça por linha,
+        em todos os formatos escolhidos. A arte sai uma vez e se repete com os
+        valores trocados.</small>
+        <small class="travado" id="travaVariacao" hidden>Indisponível para esta
+        arte: ela é uma imagem só, sem camadas, então não há onde trocar produto
+        e preço. Mande o PSD para fazer variação.</small></span></label>
     </div>
-    <!-- a campanha por tabela só pode acontecer depois que as peças existem:
-         é nelas que a planilha aponta. Mas quem tem uma campanha de varejo
-         sabe disso antes de subir a arte, e a tela não dizia nada até o fim -->
-    <p class="dicaCampanha">Campanha de varejo, com muitos produtos?
-      Rode esta arte uma vez. Depois, em <b>Campanha por tabela</b>, no rodapé,
-      a planilha com produto, preço e oferta vira uma peça por linha, em todos
-      os formatos.</p>
+
+    <div class="planilha" id="planilha" hidden>
+      <span class="rot">A planilha</span>
+      <p class="nota">Uma linha por produto. As colunas entram na peça pelo
+        <b>nome</b>: a coluna <i>preço</i> vai para a camada <i>preço</i> do seu
+        PSD. O que não tiver par na arte fica de fora, e eu digo o quê.</p>
+      <button class="secund" id="btnPlanilha" type="button">Escolher planilha</button>
+      <input type="file" id="planilhaArquivo" hidden accept=".csv,.tsv,.txt,.xlsx,.xlsm">
+      <p class="lida" id="planilhaLida" hidden></p>
+      <a class="exemplo" id="planilhaExemplo" href="/exemplo-de-tabela.csv"
+         download>baixar um exemplo</a>
+    </div>
+    <!-- com o quarto modo na tela, esta linha existe para quem ainda não
+         reparou nele: aponta para cima, não para o rodapé. Some quando o modo
+         está escolhido, que é quando ela viraria repetição -->
+    <p class="dicaCampanha" id="dicaCampanha">Campanha de varejo, com muitos
+      produtos? Escolha <b>Peça base com variação</b> aqui em cima e suba a
+      planilha: sai uma peça por linha, em todos os formatos escolhidos.</p>
 
     <label class="campo" id="campoHead" hidden><span>Chamada <i class="conta" id="cHead"></i></span>
       <input type="text" id="headline" placeholder="Insira a nova chamada" maxlength="120"></label>
@@ -1268,6 +1304,9 @@ let catalogo = [], peca = null, job = null, pulso = null;
 // o trabalho que já tem arte e ainda não tem formatos. Enquanto ele existe, o
 // botão "replicar" manda rodar em vez de subir de novo
 let rascunho = null;
+// a campanha que parou para perguntar avisa UMA vez: o pulso bate a cada
+// 2,5 s, e sem isto a tela repetiria o mesmo aviso para sempre
+let perguntouDaCampanha = false;
 // o rascunho que ficou de lado quando ela foi olhar outra campanha: a arte
 // continua no servidor e a próxima subida é que vai apagá-la
 let rascunhoDeLado = null;
@@ -1440,6 +1479,10 @@ async function subirArte(){
     if (velho){ try { await fetch(`/jobs/${velho}`, { method:'DELETE' }); } catch(e){} }
   }
   job = null; rascunho = null; rascunhoDeLado = null;
+  // a planilha estava guardada no rascunho que acabou de ser apagado: deixá-la
+  // marcada na tela faria o rodapé prometer variações de uma tabela que o
+  // trabalho novo não tem
+  planilha = null; $('#planilhaLida').hidden = true;
   const fd = new FormData();
   fd.append('arte', peca.arquivo);
   fd.set('titulo', $('#titulo').value.trim());
@@ -1731,19 +1774,29 @@ function pintarRodape(){
   // que ela ainda está escolhendo
   if (job && !rascunho) return;
   const temPeca = !!peca, escreve = modoPeca() === 'novo';
+  const varia = modoPeca() === 'variacao';
   const falta = escreve && !$('#headline').value.trim();
+  // sem planilha a variação não tem o que variar, e deixar replicar aqui
+  // entregaria a arte-base sozinha com cara de campanha feita
+  const faltaTabela = varia && !planilha;
   const esperaPrancheta = !!(ultimasPranchetas || []).length && !pranchetaNome;
-  $('#btnIr').disabled = semPlano || !(rascunho && n && !falta && !esperaPrancheta);
+  $('#btnIr').disabled = semPlano
+    || !(rascunho && n && !falta && !faltaTabela && !esperaPrancheta);
   if (semPlano){
     $('#conta').textContent = 'Assine um plano';
     $('#detalhe').textContent = 'Esta conta não tem plano ativo. Escolha um para começar.';
     return;
   }
+  // numa campanha o número do rodapé não é o dos formatos: são os formatos
+  // vezes as linhas, mais a arte-base. Dizer "3 peças" e entregar 15 é dar o
+  // preço errado antes do único clique que gasta
+  const quantas = varia && planilha ? n * (1 + planilha.linhas) : n;
   $('#conta').textContent = !temPeca ? 'Comece pela peça'
     : !rascunho ? 'Lendo a arte'
     : esperaPrancheta ? 'Escolha a prancheta'
     : falta ? 'Falta a chamada'
-    : !n ? 'Escolha os formatos' : `${n} peça${n>1?'s':''} para replicar`;
+    : faltaTabela ? 'Falta a planilha'
+    : !n ? 'Escolha os formatos' : `${quantas} peça${quantas>1?'s':''} para replicar`;
   $('#detalhe').textContent = !temPeca ? 'Arraste a arte aprovada em qualquer lugar da tela.'
     // convidar a escolher enquanto o arquivo abre é mandar fazer na ordem
     // errada: a prancheta decide o que cada formato recorta, e ela só aparece
@@ -1752,8 +1805,11 @@ function pintarRodape(){
     : !rascunho ? 'A escolha vem depois que ele abrir.'
     : esperaPrancheta ? 'O arquivo tem mais de uma arte dentro.'
     : falta ? 'A chamada é o texto principal da peça.'
+    : faltaTabela ? 'Uma linha por produto, com as colunas que vão entrar na arte.'
     : !n ? 'Cada retângulo está na proporção real do destino.'
-    : 'Leva cerca de um minuto por peça.';
+    : varia && planilha
+      ? `A arte-base e ${planilha.linhas} produto${planilha.linhas>1?'s':''}, em ${n} formato${n>1?'s':''}.`
+      : 'Leva cerca de um minuto por peça.';
   espelhar(false);
 }
 /* ---------- os três modos ----------
@@ -1762,7 +1818,8 @@ function pintarRodape(){
    texto novo nenhum a escrever. */
 const modoPeca = () => (document.querySelector('input[name=modo]:checked')||{}).value || 'com';
 // o que cada modo precisa encontrar dentro do arquivo
-const PRECISA_DE_CAMADAS = { com: '#travaPsd', novo: '#travaTexto' };
+const PRECISA_DE_CAMADAS = { com: '#travaPsd', novo: '#travaTexto',
+                             variacao: '#travaVariacao' };
 function lerModo(){
   // só PSD entrega camadas. Em JPEG, PNG e PDF a peça é uma imagem só, e os
   // outros dois modos saem da mesa em vez de só avisar.
@@ -1788,6 +1845,8 @@ function lerModo(){
   $('#campoHead').hidden = v !== 'novo';
   $('#campoCta').hidden  = v !== 'novo';
   $('#campoBrief').hidden = v !== 'novo';
+  $('#planilha').hidden = v !== 'variacao';
+  $('#dicaCampanha').hidden = v === 'variacao';
   pintarRodape();
 }
 document.querySelectorAll('input[name=modo]').forEach(r => r.onchange = lerModo);
@@ -1798,6 +1857,41 @@ function contar(){
   $('#cHead').textContent = h ? `${h}` : '';
   $('#cCta').textContent = c ? `${c}` : '';
 }
+
+/* ---------- a planilha da variação ----------
+   Ela sobe para o RASCUNHO, antes de rodar: é o que permite o pedido ser um
+   só. Guardada no trabalho, não sobe de novo na prévia nem na campanha. */
+let planilha = null;   // {linhas, colunas} da que está guardada neste rascunho
+
+$('#btnPlanilha').onclick = () => {
+  if (!rascunho){ aviso('Mande a arte primeiro: a planilha entra no trabalho dela.'); return; }
+  $('#planilhaArquivo').click();
+};
+
+$('#planilhaArquivo').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const aba = $('#planilhaLida');
+  aba.hidden = false; aba.className = 'lida'; aba.textContent = 'lendo…';
+  const fd = new FormData(); fd.set('tabela', f);
+  let r;
+  try { r = await (await fetch(`/jobs/${rascunho}/campanha/tabela`,
+                               { method:'POST', body:fd })).json(); }
+  catch(err){ r = { detail:'Não consegui falar com o servidor.' }; }
+  e.target.value = '';
+  if (!r.colunas){
+    planilha = null;
+    aba.className = 'lida ruim';
+    aba.textContent = r.detail || 'Não consegui ler essa planilha.';
+    pintarRodape(); return;
+  }
+  planilha = { linhas: r.linhas, colunas: r.colunas };
+  const n = r.linhas;
+  aba.className = 'lida';
+  aba.textContent = `${n} produto${n>1?'s':''} · ${r.colunas.join(', ')}`
+    + (r.avisos && r.avisos.length ? ` · ${r.avisos.join(' · ')}` : '');
+  pintarRodape();
+};
 
 /* ---------- enviar e acompanhar ---------- */
 $('#btnIr').onclick = async () => {
@@ -1811,12 +1905,18 @@ $('#btnIr').onclick = async () => {
   // fora do modo que escreve, o brief não vai: mandar uma instrução que
   // ninguém aplica só produz a ressalva dizendo que ela não foi aplicada
   fd.set('brief', modoPeca() === 'novo' ? $('#brief').value.trim() : '');
-  fd.set('modo', modoPeca());
+  // "variação" não é um quarto modo para a esteira: é o modo que ajusta mais
+  // a campanha emendada. Quem desdobra continua sendo o mesmo
+  const quer = modoPeca() === 'variacao';
+  fd.set('modo', quer ? 'com' : modoPeca());
+  if (quer) fd.set('variacao', '1');
   $('#btnIr').disabled = true; $('#conta').textContent = 'Replicando';
   // a contagem começa no clique, em 0 de N, e não na primeira resposta do
   // servidor: entre uma coisa e outra havia segundos de tela sem número
   // nenhum, logo depois do único clique que importa
-  $('#detalhe').textContent = `0 de ${escolhidos.size} peça${escolhidos.size>1?'s':''}`;
+  const aoTodo = (modoPeca() === 'variacao' && planilha)
+    ? escolhidos.size * (1 + planilha.linhas) : escolhidos.size;
+  $('#detalhe').textContent = `0 de ${aoTodo} peça${aoTodo>1?'s':''}`;
   // vai-e-vem, e não um zero parado: no clique ainda não há nada medido
   espelhar(true, null);
   let r;
@@ -1902,6 +2002,7 @@ function falta(d, f){
    de uma peça que não existe mais. */
 function limparPainel(){
   clearInterval(pulso);
+  perguntouDaCampanha = false;
   avisosDoJob = {}; descartadosDoJob = {};
   refazer.clear(); esperandoAjuste = null;
   fontesDaArte = [];
@@ -2055,6 +2156,15 @@ async function acompanhar(){
     const esperando = d.status === 'na fila';
     const cp = d.campanha || {};
     const naCampanha = ['rodando','na fila'].includes(cp.status||'');
+    // a campanha parou para perguntar: as peças-base estão prontas e a
+    // planilha não casou sozinha com as camadas. Só avisa uma vez, e abre
+    // onde se aponta — mandar procurar o botão aqui seria a terceira vez
+    if (cp.status === 'perguntar' && !perguntouDaCampanha){
+      perguntouDaCampanha = true;
+      aviso('A arte saiu, mas não achei sozinho onde entra cada coluna da '
+            + 'planilha. Aponte e eu rodo as variações.');
+      abrirCampanha();
+    }
     $('#conta').textContent = naCampanha ? 'Campanha'
       : v.status === 'rodando' || v.status === 'na fila' ? 'Animando'
       : esperando ? 'Na fila'
@@ -2848,7 +2958,14 @@ function pintarVarejo(d){
         ${soOlho ? 'checked' : ''}${comOlho ? '' : ' disabled'}>
         só os que precisam de olho</label>
       <button type="button" class="acaoVid" id="varejoAnimar" disabled>Animar os marcados</button>
-    </div>`;
+    </div>`
+    // o que vale para a campanha inteira, e não para uma linha: coluna que não
+    // achou lugar na peça, linha em branco no fim da planilha. Repetido em cada
+    // produto viraria ruído; calado, a pessoa procura nas peças um preço
+    // promocional que nunca foi aplicado
+    + ((cp.avisos || []).length
+       ? `<p class="recadoDaCampanha">${cp.avisos.map(a => esc(a)).join('<br>')}</p>`
+       : '');
 
   const linhas = mostrar.map(v => {
     const olho = precisaDeOlho(v);
@@ -2955,6 +3072,12 @@ async function abrirCampanha(){
   $('#cpvLigas').innerHTML = '';
   for (const n of [2,3,4]) cpvPasso(n, false, '');
   cpvPasso(1, true, '');
+  // a tabela deste trabalho, se já houver: no modo "peça base com variação"
+  // ela subiu antes de rodar, e pedir de novo seria fazer duas vezes
+  try {
+    const t = await (await fetch(`/jobs/${job}/campanha/tabela`)).json();
+    if ((t.colunas || []).length) cpvUsarTabela(t);
+  } catch(e){}
   cpvPintarArte();
   $('#cpv').classList.remove('hidden');
 }
@@ -3097,8 +3220,19 @@ async function cpvSubirTabela(arquivo){
     if (!r.ok){ aviso(d.detail || 'Não consegui ler essa planilha.'); return; }
   } catch(e){ aviso('Não consegui falar com o servidor.'); return; }
 
+  cpvUsarTabela(d);
+}
+
+/* A planilha já lida — venha ela de uma subida agora ou da que ficou guardada
+   no trabalho. Ela sobe uma vez, no começo; quem a escolhesse de novo aqui
+   estaria mandando o mesmo arquivo, da mesma pasta, para o mesmo trabalho. */
+function cpvUsarTabela(d){
   Object.assign(cpv, { colunas:d.colunas, tipos:d.tipos||{}, linhas:d.linhas,
                        exemplo:d.exemplo||{} });
+  // o palpite que a máquina já fez chega MARCADO, e não aplicado: ela aponta
+  // o que casou por nome e quem assina confirma ou muda
+  for (const l of (d.depara || []))
+    if (l.alvo && l.coluna) cpv.ligas[l.alvo] = { coluna:l.coluna, tipo:l.tipo || 'texto' };
   const sel = $('#cpvLinha'); sel.innerHTML = '';
   for (let i = 1; i <= Math.min(d.linhas, 200); i++){
     const o = document.createElement('option');
